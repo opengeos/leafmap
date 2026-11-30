@@ -9,7 +9,7 @@ from unittest.mock import patch
 import ipywidgets as widgets
 import pytest
 
-import leafmap
+from leafmap import leafmap
 import leafmap.common as common
 import leafmap.toolbar as toolbar
 

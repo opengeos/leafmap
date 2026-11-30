@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-import leafmap
+from leafmap import leafmap
 import leafmap.toolbar as toolbar
 
 
