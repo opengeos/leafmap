@@ -15,9 +15,7 @@ import leafmap.toolbar as toolbar
 def test_stac_catalogs_env_var_blocks_code_injection(tmp_path, monkeypatch):
     """STAC_CATALOGS env var must use safe literal parsing, not eval()."""
     marker = tmp_path / "stac_env_pwned.txt"
-    payload = (
-        f"os.system(\"{sys.executable} -c \\\"open({str(marker)!r}, 'w').write('pwned')\\\"\")"
-    )
+    payload = f"os.system(\"{sys.executable} -c \\\"open({str(marker)!r}, 'w').write('pwned')\\\"\")"
     monkeypatch.setenv("STAC_CATALOGS", payload)
 
     m = MagicMock(spec=leafmap.Map)
