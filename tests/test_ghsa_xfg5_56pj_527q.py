@@ -9,7 +9,7 @@ from unittest.mock import patch
 import ipywidgets as widgets
 import pytest
 
-import leafmap
+from leafmap import leafmap
 import leafmap.common as common
 import leafmap.toolbar as toolbar
 
@@ -39,9 +39,7 @@ def test_parse_dict_input_accepts_valid_and_rejects_code():
         "rescale": "0,1",
         "flag": True,
     }
-    assert toolbar._parse_dict_input(
-        "{'palette': ['red', 'blue'], 'none': None}"
-    ) == {
+    assert toolbar._parse_dict_input("{'palette': ['red', 'blue'], 'none': None}") == {
         "palette": ["red", "blue"],
         "none": None,
     }
@@ -69,9 +67,7 @@ def test_open_raster_gui_blocks_eval_rce_poc(tmp_path):
     m = leafmap.Map()
     toolbar.open_raster_gui(m)
 
-    _pick_widget(
-        m, widgets.ToggleButtons, lambda x: "COG" in x.options
-    ).value = "COG"
+    _pick_widget(m, widgets.ToggleButtons, lambda x: "COG" in x.options).value = "COG"
     _pick_widget(
         m, widgets.Text, lambda x: "URL" in x.description or "http" in x.placeholder
     ).value = "https://example.com/test.tif"
@@ -81,9 +77,9 @@ def test_open_raster_gui_blocks_eval_rce_poc(tmp_path):
     _pick_widget(m, widgets.Textarea).value = payload
 
     with patch.object(m, "add_cog_layer") as mock_add_cog:
-        _pick_widget(
-            m, widgets.ToggleButtons, lambda x: "Apply" in x.options
-        ).value = "Apply"
+        _pick_widget(m, widgets.ToggleButtons, lambda x: "Apply" in x.options).value = (
+            "Apply"
+        )
         assert not marker.exists(), "Toolbar COG eval() payload executed!"
         mock_add_cog.assert_not_called()
 
@@ -100,9 +96,9 @@ def test_oam_search_gui_blocks_eval_rce(tmp_path):
     m.set_trait("bounds", ((37.0, -123.0), (38.0, -122.0)))
     toolbar.oam_search_gui(m)
 
-    _pick_widget(
-        m, widgets.Checkbox, lambda x: "Additional" in x.description
-    ).value = True
+    _pick_widget(m, widgets.Checkbox, lambda x: "Additional" in x.description).value = (
+        True
+    )
     _pick_widget(m, widgets.Textarea).value = payload
 
     with patch.object(m, "oam_search") as mock_oam:
@@ -147,9 +143,9 @@ def test_stac_custom_gui_blocks_eval_rce(tmp_path):
         ta.value = payload
 
     with patch.object(toolbar, "stac_search") as mock_search:
-        _pick_widget(
-            m, widgets.ToggleButtons, lambda x: "Items" in x.options
-        ).value = "Items"
+        _pick_widget(m, widgets.ToggleButtons, lambda x: "Items" in x.options).value = (
+            "Items"
+        )
         assert not marker.exists(), "stac_custom_gui query eval() payload executed!"
         mock_search.assert_not_called()
 

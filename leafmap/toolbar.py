@@ -41,6 +41,7 @@ def _parse_dict_input(text: str) -> Dict[str, Any]:
         raise ValueError("Input must be a dictionary.")
     return parsed
 
+
 # Debounce toolbar hover events to prevent the expand/collapse feedback loop
 # that makes the toolbar flicker in webview frontends such as VS Code (#1330).
 TOOLBAR_HOVER_DEBOUNCE_MS = 250
