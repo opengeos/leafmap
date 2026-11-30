@@ -2563,6 +2563,107 @@ def set_default_bands(bands):
         return bands[:3]
 
 
+def _get_maxar_cache_dir() -> str:
+    """Return a private, per-user cache directory for Maxar STAC metadata."""
+    import stat
+
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        cache_dir = os.path.join(base, "leafmap", "cache", "maxar")
+    else:
+        xdg_cache = os.environ.get("XDG_CACHE_HOME")
+        if xdg_cache and os.path.isabs(xdg_cache):
+            base = xdg_cache
+        else:
+            base = os.path.join(os.path.expanduser("~"), ".cache")
+        cache_dir = os.path.join(base, "leafmap", "maxar")
+
+    os.makedirs(cache_dir, mode=0o700, exist_ok=True)
+
+    if os.name == "posix":
+        st = os.lstat(cache_dir)
+        if not stat.S_ISDIR(st.st_mode):
+            raise PermissionError(
+                f"Unsafe cache directory (not a real directory): {cache_dir}"
+            )
+        if st.st_uid != os.getuid():
+            raise PermissionError(
+                f"Unsafe cache directory (not owned by current user): {cache_dir}"
+            )
+        if stat.S_IMODE(st.st_mode) & 0o077:
+            os.chmod(cache_dir, 0o700)
+
+    return cache_dir
+
+
+def _safe_cache_filename(prefix: str, *parts: str, ext: str) -> str:
+    """Build a safe cache filename with no path separators or traversal."""
+    import hashlib
+
+    safe_parts = []
+    for part in parts:
+        text = str(part)
+        if (
+            not text
+            or not re.fullmatch(r"[A-Za-z0-9._-]+", text)
+            or text in (".", "..")
+            or ".." in text
+        ):
+            digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+            sanitized = re.sub(r"[^A-Za-z0-9._-]", "_", text).strip("._")[:32]
+            safe_parts.append(f"{sanitized}_{digest}" if sanitized else digest)
+        else:
+            safe_parts.append(text)
+    return f"{prefix}-{'-'.join(safe_parts)}.{ext}"
+
+
+def _is_safe_cache_file(file_path: str) -> bool:
+    """Return True if file_path is a regular file safely owned by the current user."""
+    import stat
+
+    try:
+        st = os.lstat(file_path)
+    except OSError:
+        return False
+    if not stat.S_ISREG(st.st_mode):
+        return False
+    if os.name == "posix":
+        if st.st_uid != os.getuid():
+            return False
+        if stat.S_IMODE(st.st_mode) & 0o022:
+            return False
+    return True
+
+
+def _write_cache_text(file_path: str, content: str) -> None:
+    """Atomically write UTF-8 text to a private cache file with owner-only permissions."""
+    import tempfile
+
+    cache_dir = os.path.dirname(file_path)
+    fd, tmp_path = tempfile.mkstemp(dir=cache_dir, prefix=".tmp-")
+    try:
+        if os.name == "posix":
+            os.fchmod(fd, 0o600)
+        f = os.fdopen(fd, "w", encoding="utf-8")
+    except Exception:
+        os.close(fd)
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+    try:
+        with f:
+            f.write(content)
+        os.replace(tmp_path, file_path)
+    except Exception:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
 def maxar_collections(return_ids: Optional[bool] = True, **kwargs) -> List:
     """Get a list of Maxar collections.
 
@@ -2574,8 +2675,6 @@ def maxar_collections(return_ids: Optional[bool] = True, **kwargs) -> List:
         list : A list of Maxar collections.
     """
 
-    import tempfile
-
     import pandas as pd
     from pystac import Catalog
 
@@ -2583,12 +2682,6 @@ def maxar_collections(return_ids: Optional[bool] = True, **kwargs) -> List:
         url = "https://raw.githubusercontent.com/giswqs/maxar-open-data/master/datasets.csv"
         df = pd.read_csv(url)
         return df["dataset"].tolist()
-
-    file_path = os.path.join(tempfile.gettempdir(), "maxar-collections.txt")
-    if return_ids:
-        if os.path.exists(file_path):
-            with open(file_path, "r") as f:
-                return [line.strip() for line in f.readlines()]
 
     if "MAXAR_STAC_API" in os.environ:
         url = os.environ["MAXAR_STAC_API"]
@@ -2599,13 +2692,6 @@ def maxar_collections(return_ids: Optional[bool] = True, **kwargs) -> List:
 
     collections = root_catalog.get_collections()
 
-    # if return_ids:
-    #     collection_ids = [collection.id for collection in collections]
-    #     with open(file_path, "w") as f:
-    #         f.write("\n".join(collection_ids))
-
-    #     return collection_ids
-    # else:
     return collections
 
 
@@ -2624,14 +2710,15 @@ def maxar_child_collections(
         list: A list of Maxar child collections.
     """
 
-    import tempfile
-
     from pystac import Catalog
 
-    file_path = os.path.join(tempfile.gettempdir(), f"maxar-{collection_id}.txt")
+    cache_dir = _get_maxar_cache_dir()
+    file_path = os.path.join(
+        cache_dir, _safe_cache_filename("maxar", collection_id, ext="txt")
+    )
     if return_ids:
-        if os.path.exists(file_path):
-            with open(file_path, "r") as f:
+        if _is_safe_cache_file(file_path):
+            with open(file_path, "r", encoding="utf-8") as f:
                 return [line.strip() for line in f.readlines()]
 
     if "MAXAR_STAC_API" in os.environ:
@@ -2645,8 +2732,7 @@ def maxar_child_collections(
 
     if return_ids:
         collection_ids = [collection.id for collection in collections]
-        with open(file_path, "w") as f:
-            f.write("\n".join(collection_ids))
+        _write_cache_text(file_path, "\n".join(collection_ids))
         return collection_ids
 
     else:
@@ -2676,61 +2762,37 @@ def maxar_items(
         If return_gdf is True, return a GeoDataFrame.
     """
 
-    import pickle
-    import tempfile
+    import json
 
     from pystac import Catalog, ItemCollection
 
+    cache_dir = _get_maxar_cache_dir()
     file_path = os.path.join(
-        tempfile.gettempdir(), f"maxar-{collection_id}-{child_id}.pkl"
+        cache_dir, _safe_cache_filename("maxar", collection_id, child_id, ext="json")
     )
 
-    if os.path.exists(file_path):
-        with open(file_path, "rb") as f:
-            items = pickle.load(f)
-        if return_gdf:
-            import geopandas as gpd
+    items = None
+    if _is_safe_cache_file(file_path):
+        try:
+            with open(file_path, "r", encoding="utf-8") as f:
+                items = ItemCollection.from_dict(json.load(f))
+        except (OSError, json.JSONDecodeError, ValueError, KeyError, TypeError):
+            items = None
 
-            gdf = gpd.GeoDataFrame.from_features(
-                pystac.ItemCollection(items).to_dict(), crs="EPSG:4326"
-            )
-            # convert bbox column type from list to string
-            gdf["proj:bbox"] = [",".join(map(str, l)) for l in gdf["proj:bbox"]]
-            if assets is not None:
-                if isinstance(assets, str):
-                    assets = [assets]
-                elif not isinstance(assets, list):
-                    raise ValueError("assets must be a list or a string.")
-
-                for asset in assets:
-                    links = []
-                    for item in items:
-                        if asset in item.get_assets():
-                            link = item.get_assets()[asset].get_absolute_href()
-                            links.append(link)
-                        else:
-                            links.append("")
-
-                    gdf[asset] = links
-
-            return gdf
+    if items is None:
+        if "MAXAR_STAC_API" in os.environ:
+            url = os.environ["MAXAR_STAC_API"]
         else:
-            return items
+            url = "https://maxar-opendata.s3.amazonaws.com/events/catalog.json"
 
-    if "MAXAR_STAC_API" in os.environ:
-        url = os.environ["MAXAR_STAC_API"]
-    else:
-        url = "https://maxar-opendata.s3.amazonaws.com/events/catalog.json"
+        root_catalog = Catalog.from_file(url, **kwargs)
 
-    root_catalog = Catalog.from_file(url, **kwargs)
+        collection = root_catalog.get_child(collection_id)
+        child = collection.get_child(child_id)
 
-    collection = root_catalog.get_child(collection_id)
-    child = collection.get_child(child_id)
+        items = ItemCollection(child.get_all_items())
 
-    items = ItemCollection(child.get_all_items())
-
-    with open(file_path, "wb") as f:
-        pickle.dump(items, f)
+        _write_cache_text(file_path, json.dumps(items.to_dict(transform_hrefs=True)))
 
     if return_gdf:
         import geopandas as gpd
@@ -2810,12 +2872,12 @@ def maxar_all_items(
 
 def maxar_refresh():
     """Refresh the cached Maxar STAC items."""
-    import tempfile
-
-    temp_dir = tempfile.gettempdir()
-    for f in os.listdir(temp_dir):
+    cache_dir = _get_maxar_cache_dir()
+    for f in os.listdir(cache_dir):
         if f.startswith("maxar-"):
-            os.remove(os.path.join(temp_dir, f))
+            file_path = os.path.join(cache_dir, f)
+            if _is_safe_cache_file(file_path):
+                os.remove(file_path)
 
     print("Maxar STAC items cache has been refreshed.")
 
