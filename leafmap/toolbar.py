@@ -4675,8 +4675,17 @@ def stac_gui(
     import pandas as pd
 
     if os.environ.get("STAC_CATALOGS") is not None:
+        import ast
+        import json
+
+        raw_catalogs = os.environ.get("STAC_CATALOGS", "").strip()
         try:
-            source = eval(os.environ.get("STAC_CATALOGS"))
+            try:
+                source = ast.literal_eval(raw_catalogs)
+            except (ValueError, SyntaxError, TypeError, MemoryError):
+                source = json.loads(raw_catalogs)
+            if not isinstance(source, dict):
+                raise ValueError("STAC_CATALOGS must be a dictionary.")
             m.set_catalog_source(source)
         except Exception as e:
             print(e)
