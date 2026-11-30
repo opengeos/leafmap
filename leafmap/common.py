@@ -20227,6 +20227,143 @@ def stop_martin(
     print("Martin killed after timeout.")
 
 
+_ALLOWED_EE_CONSTRUCTORS = frozenset(
+    {
+        "Image",
+        "ImageCollection",
+        "FeatureCollection",
+        "Feature",
+        "Geometry",
+    }
+)
+
+_ALLOWED_EE_METHODS = frozenset(
+    {
+        "first",
+        "mosaic",
+        "median",
+        "mean",
+        "min",
+        "max",
+        "sum",
+        "select",
+        "filterDate",
+        "limit",
+        "sort",
+        "visualize",
+        "style",
+        "add",
+        "subtract",
+        "multiply",
+        "divide",
+        "clamp",
+        "unitScale",
+        "normalizedDifference",
+        "toFloat",
+        "toDouble",
+        "toInt",
+        "toByte",
+        "selfMask",
+        "unmask",
+        "Point",
+        "Polygon",
+        "Rectangle",
+        "BBox",
+        "LineString",
+        "MultiPoint",
+        "MultiPolygon",
+        "MultiLineString",
+    }
+)
+
+
+def _safe_parse_ee_object(expr: str, ee_module: Any, max_depth: int = 20) -> Any:
+    """Safely evaluate a restricted Earth Engine constructor/method expression.
+
+    Only allowlisted ``ee.<Constructor>(...)`` calls and chained data methods
+    with literal arguments are permitted; arbitrary Python execution is rejected.
+
+    Args:
+        expr: A string starting with ``ee.`` such as ``"ee.Image('USGS/SRTMGL1_003')"``.
+        ee_module: The imported ``ee`` module.
+        max_depth: Maximum allowed call-chain depth.
+
+    Returns:
+        The constructed Earth Engine object.
+
+    Raises:
+        ValueError: If the expression is syntactically invalid or uses
+            disallowed constructs, attributes, or non-literal arguments.
+    """
+    import ast
+
+    try:
+        tree = ast.parse(expr.strip(), mode="eval")
+    except SyntaxError as exc:
+        raise ValueError(f"Invalid Earth Engine expression: {expr}") from exc
+
+    def _eval_literal(node: ast.AST) -> Any:
+        try:
+            return ast.literal_eval(node)
+        except (ValueError, TypeError, SyntaxError, MemoryError) as exc:
+            raise ValueError(
+                f"Only literal arguments are allowed in Earth Engine expressions: {expr}"
+            ) from exc
+
+    def _eval_call(node: ast.AST, depth: int) -> Any:
+        if depth > max_depth:
+            raise ValueError(f"Earth Engine expression exceeds maximum depth: {expr}")
+        if not isinstance(node, ast.Call):
+            raise ValueError(f"Unsupported Earth Engine expression: {expr}")
+        if not isinstance(node.func, ast.Attribute):
+            raise ValueError(f"Unsupported Earth Engine expression: {expr}")
+
+        attr = node.func.attr
+        if attr.startswith("_"):
+            raise ValueError(f"Disallowed attribute in Earth Engine expression: {attr}")
+
+        args = []
+        for arg in node.args:
+            if isinstance(arg, ast.Starred):
+                raise ValueError(
+                    f"Starred arguments are not allowed in Earth Engine expressions: {expr}"
+                )
+            args.append(_eval_literal(arg))
+
+        kwargs = {}
+        for kw in node.keywords:
+            if kw.arg is None:
+                raise ValueError(
+                    f"Keyword unpacking is not allowed in Earth Engine expressions: {expr}"
+                )
+            kwargs[kw.arg] = _eval_literal(kw.value)
+
+        target_node = node.func.value
+        if isinstance(target_node, ast.Name) and target_node.id == "ee":
+            if attr not in _ALLOWED_EE_CONSTRUCTORS:
+                raise ValueError(f"Disallowed Earth Engine constructor: ee.{attr}")
+            return getattr(ee_module, attr)(*args, **kwargs)
+
+        if (
+            isinstance(target_node, ast.Attribute)
+            and isinstance(target_node.value, ast.Name)
+            and target_node.value.id == "ee"
+            and target_node.attr == "Geometry"
+            and attr in _ALLOWED_EE_METHODS
+        ):
+            return getattr(ee_module.Geometry, attr)(*args, **kwargs)
+
+        if isinstance(target_node, ast.Call):
+            if attr not in _ALLOWED_EE_METHODS:
+                raise ValueError(f"Disallowed Earth Engine method: {attr}")
+            target = _eval_call(target_node, depth + 1)
+            return getattr(target, attr)(*args, **kwargs)
+
+        raise ValueError(f"Unsupported Earth Engine expression: {expr}")
+
+    return _eval_call(tree.body, 0)
+
+
 def get_ee_tile_url(
     asset_id: str,
     vis_params: Optional[Union[str, dict]] = None,
@@ -20266,7 +20403,7 @@ def get_ee_tile_url(
 
         if isinstance(asset_id, str):
             if asset_id.startswith("ee."):
-                ee_object = eval(asset_id)
+                ee_object = _safe_parse_ee_object(asset_id, ee)
             else:
                 data_dict = ee.data.getAsset(asset_id)
                 data_type = data_dict["type"]

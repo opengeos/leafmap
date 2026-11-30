@@ -1,5 +1,7 @@
 """Module for dealing with the toolbar."""
 
+import ast
+import json
 import math
 import os
 from typing import Any, Dict, List, Optional, Union
@@ -11,6 +13,33 @@ from ipyfilechooser import FileChooser
 
 from . import pc
 from .common import *
+
+
+def _parse_dict_input(text: str) -> Dict[str, Any]:
+    """Safely parse a string representing a dictionary literal or JSON object.
+
+    Args:
+        text (str): User-supplied string expected to be a dict literal or JSON object.
+
+    Returns:
+        dict: The parsed dictionary.
+
+    Raises:
+        ValueError: If the input is not a valid dictionary literal or JSON object.
+    """
+    if not isinstance(text, str):
+        raise ValueError("Input must be a string representing a dictionary.")
+    stripped = text.strip()
+    try:
+        parsed = ast.literal_eval(stripped)
+    except (ValueError, SyntaxError, TypeError, MemoryError) as lit_err:
+        try:
+            parsed = json.loads(stripped)
+        except Exception:
+            raise ValueError(f"Invalid dictionary input: {lit_err}") from lit_err
+    if not isinstance(parsed, dict):
+        raise ValueError("Input must be a dictionary.")
+    return parsed
 
 # Debounce toolbar hover events to prevent the expand/collapse feedback loop
 # that makes the toolbar flicker in webview frontends such as VS Code (#1330).
@@ -1458,7 +1487,16 @@ def open_raster_gui(m):
                             and add_params.value.strip().startswith("{")
                             and add_params.value.strip().endswith("}")
                         ):
-                            vis_params = eval(add_params.value)
+                            try:
+                                vis_params = _parse_dict_input(add_params.value)
+                            except ValueError as e:
+                                tool_output.clear_output()
+                                tool_output.outputs = ()
+                                tool_output.append_stdout(
+                                    f"Invalid additional parameters: {e}"
+                                )
+                                ok_cancel.value = None
+                                return
                             if "palette" in vis_params:
                                 vis_palette = vis_params["palette"]
                             else:
@@ -1494,7 +1532,7 @@ def open_raster_gui(m):
                             and add_params.value.strip().startswith("{")
                             and add_params.value.strip().endswith("}")
                         ):
-                            vis_params = eval(add_params.value)
+                            vis_params = _parse_dict_input(add_params.value)
                         else:
                             vis_params = {}
 
@@ -1535,8 +1573,9 @@ def open_raster_gui(m):
                         tool_output.clear_output()
                         tool_output.outputs = ()
                     except Exception as e:
-                        tool_output.append_stdout(e)
+                        tool_output.append_stdout(str(e))
                         tool_output.append_stdout("Error loading data.")
+                        ok_cancel.value = None
                         return
 
                 elif file_type.value == "Microsoft":
@@ -1550,7 +1589,7 @@ def open_raster_gui(m):
                             and add_params.value.strip().startswith("{")
                             and add_params.value.strip().endswith("}")
                         ):
-                            vis_params = eval(add_params.value)
+                            vis_params = _parse_dict_input(add_params.value)
                         else:
                             vis_params = {}
 
@@ -1585,8 +1624,9 @@ def open_raster_gui(m):
                         )
                         tool_output.clear_output()
                     except Exception as e:
-                        tool_output.append_stdout(e)
+                        tool_output.append_stdout(str(e))
                         tool_output.append_stdout("Error loading data.")
+                        ok_cancel.value = None
                         return
 
                 else:
@@ -5151,7 +5191,15 @@ def stac_gui(
                         and query_params.value.strip().startswith("{")
                         and query_params.value.strip().endswith("}")
                     ):
-                        query = eval(query_params.value)
+                        try:
+                            query = _parse_dict_input(query_params.value)
+                        except ValueError as e:
+                            output.outputs = ()
+                            output.append_stdout(
+                                f"Invalid query parameters ({e}). It must be a dictionary with keys such as 'query', 'sortby', 'filter', 'fields'"
+                            )
+                            buttons.value = None
+                            return
                     elif query_params.value.strip() == "":
                         query = {}
                     else:
@@ -5254,7 +5302,13 @@ def stac_gui(
                         and add_params.value.strip().startswith("{")
                         and add_params.value.strip().endswith("}")
                     ):
-                        vis_params = eval(add_params.value)
+                        try:
+                            vis_params = _parse_dict_input(add_params.value)
+                        except ValueError as e:
+                            output.outputs = ()
+                            output.append_stdout(f"Invalid additional parameters: {e}")
+                            buttons.value = None
+                            return
                     else:
                         vis_params = {}
 
@@ -5898,7 +5952,15 @@ def stac_custom_gui(
                         and query_params.value.strip().startswith("{")
                         and query_params.value.strip().endswith("}")
                     ):
-                        query = eval(query_params.value)
+                        try:
+                            query = _parse_dict_input(query_params.value)
+                        except ValueError as e:
+                            output.outputs = ()
+                            output.append_stdout(
+                                f"Invalid query parameters ({e}). It must be a dictionary with keys such as 'query', 'sortby', 'filter', 'fields'"
+                            )
+                            buttons.value = None
+                            return
                     elif query_params.value.strip() == "":
                         query = {}
                     else:
@@ -5980,7 +6042,13 @@ def stac_custom_gui(
                         and add_params.value.strip().startswith("{")
                         and add_params.value.strip().endswith("}")
                     ):
-                        vis_params = eval(add_params.value)
+                        try:
+                            vis_params = _parse_dict_input(add_params.value)
+                        except ValueError as e:
+                            output.outputs = ()
+                            output.append_stdout(f"Invalid additional parameters: {e}")
+                            buttons.value = None
+                            return
                     else:
                         vis_params = {}
 
@@ -6270,7 +6338,13 @@ def oam_search_gui(
                         and textarea.value.strip().startswith("{")
                         and textarea.value.strip().endswith("}")
                     ):
-                        params = eval(textarea.value)
+                        try:
+                            params = _parse_dict_input(textarea.value)
+                        except ValueError as e:
+                            output.outputs = ()
+                            output.append_stdout(f"Invalid additional parameters: {e}")
+                            buttons.value = None
+                            return
                     else:
                         params = {}
 
