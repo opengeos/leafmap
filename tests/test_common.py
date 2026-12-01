@@ -167,6 +167,45 @@ class TestCommon(unittest.TestCase):
                 add_text_to_gif(in_gif, out_gif, **kwargs)
                 self.assertTrue(os.path.exists(out_gif))
 
+    def test_color_code_dataframe_float_and_negative_ranges(self):
+        """Numeric range legends support negative, floating-point, and scientific bounds."""
+        df = pandas.DataFrame({"val": [-10.5, -2.5, 0.0, 5.25, 10.5, 50.0, None]})
+        legend = {
+            "[-10.5, 0.0]": "#0000ff",
+            "(0.0, 10.5)": "#00ff00",
+            " [10.5, 1e2] ": "#ff0000",
+            "Nodata": "#cccccc",
+        }
+        result = color_code_dataframe(df, legend)
+        self.assertEqual(
+            result["val"].tolist(),
+            [
+                "#0000ff",
+                "#0000ff",
+                "#0000ff",
+                "#00ff00",
+                "#ff0000",
+                "#ff0000",
+                "#cccccc",
+            ],
+        )
+
+    def test_color_code_dataframe_with_classify_legend(self):
+        """Range legends returned by classify() map float/negative values to colors."""
+        df = pandas.DataFrame({"ndvi": [-0.5, 0.0, 0.25, 0.8]})
+        _, legend = classify(df, "ndvi", scheme="EqualInterval", k=2)
+        result = color_code_dataframe(df, legend)
+        expected_colors = list(legend.values())
+        self.assertEqual(
+            result["ndvi"].tolist(),
+            [
+                expected_colors[0],
+                expected_colors[0],
+                expected_colors[1],
+                expected_colors[1],
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
