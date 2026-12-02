@@ -3061,7 +3061,7 @@ class Map(folium.Map):
 
         marker_cluster = plugins.MarkerCluster(name=layer_name, **kwargs).add_to(self)
 
-        for idx, row in df.iterrows():
+        for row in df.to_dict("records"):
             html = ""
             for p in popup:
                 html = html + "<b>" + p + "</b>" + ": " + str(row[p]) + "<br>"
@@ -3154,7 +3154,7 @@ class Map(folium.Map):
         if y not in col_names:
             raise ValueError(f"y must be one of the following: {', '.join(col_names)}")
 
-        for idx, row in df.iterrows():
+        for row in df.to_dict("records"):
             html = ""
             for p in popup:
                 html = (
