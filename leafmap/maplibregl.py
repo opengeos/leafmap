@@ -1024,9 +1024,9 @@ class Map(MapWidget):
             {
                 "source_position": [row[src_lon], row[src_lat]],
                 "target_position": [row[dst_lon], row[dst_lat]],
-                **row.to_dict(),  # Include other columns
+                **row,  # Include other columns
             }
-            for _, row in df.iterrows()
+            for row in df.to_dict("records")
         ]
 
         # Generate tooltip template dynamically based on the columns
@@ -11967,9 +11967,9 @@ def create_arc_layer(
         {
             "source_position": [row[src_lon], row[src_lat]],
             "target_position": [row[dst_lon], row[dst_lat]],
-            **row.to_dict(),  # Include other columns
+            **row,  # Include other columns
         }
-        for _, row in df.iterrows()
+        for row in df.to_dict("records")
     ]
 
     # Generate tooltip template dynamically based on the columns
