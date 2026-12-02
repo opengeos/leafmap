@@ -19111,6 +19111,12 @@ def color_code_dataframe(
         rf"([\[\(])\s*({num_pattern})\s*,\s*({num_pattern})\s*([\]\)])"
     )
 
+    def parse_bound(token: str) -> Union[int, float]:
+        try:
+            return int(token)
+        except ValueError:
+            return float(token)
+
     # Function to get color based on numeric value and range legend
     def get_color_for_numeric(value: Any) -> Optional[str]:
         """Maps a numeric value to a color based on the range legend.
@@ -19137,8 +19143,8 @@ def color_code_dataframe(
             if not match:
                 continue
 
-            lower_bound = float(match.group(2))
-            upper_bound = float(match.group(3))
+            lower_bound = parse_bound(match.group(2))
+            upper_bound = parse_bound(match.group(3))
             lower_inclusive = match.group(1) == "["
             upper_inclusive = match.group(4) == "]"
 

@@ -190,6 +190,24 @@ class TestCommon(unittest.TestCase):
             ],
         )
 
+    def test_color_code_dataframe_preserves_large_integer_range_bounds(self):
+        df = pandas.DataFrame(
+            {
+                "val": [
+                    9007199254740992,
+                    9007199254740993,
+                    9007199254740995,
+                    9007199254740996,
+                ]
+            },
+            dtype="int64",
+        )
+        legend = {"[9007199254740993,9007199254740995]": "#0000ff"}
+
+        result = color_code_dataframe(df, legend)
+
+        self.assertEqual(result["val"].dropna().to_dict(), {1: "#0000ff", 2: "#0000ff"})
+
     def test_color_code_dataframe_with_classify_legend(self):
         """Range legends returned by classify() map float/negative values to colors."""
         df = pandas.DataFrame({"ndvi": [-0.5, 0.0, 0.25, 0.8]})
