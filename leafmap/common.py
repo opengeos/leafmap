@@ -7751,12 +7751,16 @@ def bbox_to_polygon(bbox) -> Any:
     return Polygon.from_bounds(*bbox)
 
 
-def vector_area(vector, unit="m2", crs="epsg:3857"):
+def vector_area(vector, unit="m2", crs=None):
     """Calculate the area of a vector.
 
     Args:
-        vector (str): A local path or HTTP URL to a vector.
+        vector (str | gpd.GeoDataFrame): A local path or HTTP URL to a vector, or a GeoDataFrame.
         unit (str, optional): The unit of the area, can be 'm2', 'km2', 'ha', or 'acres'. Defaults to 'm2'.
+        crs (str, optional): A projected CRS to measure the area in, e.g. an equal-area CRS
+            such as 'EPSG:6933'. Defaults to None, which measures the geodesic area on the
+            WGS84 ellipsoid, the area on the ground. A conformal CRS such as Web Mercator
+            ('EPSG:3857') inflates areas away from the equator (about four times at 60 degrees).
 
     Returns:
         The area of the vector.
@@ -7771,7 +7775,17 @@ def vector_area(vector, unit="m2", crs="epsg:3857"):
         gdf = None
         raise ValueError("Invalid input vector.")
 
-    area = gdf.to_crs(crs).area.sum()
+    if crs is None:
+        from pyproj import Geod
+
+        geod = Geod(ellps="WGS84")
+        area = sum(
+            abs(geod.geometry_area_perimeter(geom)[0])
+            for geom in gdf.to_crs("EPSG:4326").geometry
+            if geom is not None and not geom.is_empty
+        )
+    else:
+        area = gdf.to_crs(crs).area.sum()
 
     if unit == "m2":
         return area
