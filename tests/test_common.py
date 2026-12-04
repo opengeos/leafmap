@@ -202,11 +202,30 @@ class TestCommon(unittest.TestCase):
             },
             dtype="int64",
         )
-        legend = {"[9007199254740993,9007199254740995]": "#0000ff"}
+        for range_key in (
+            "[9007199254740993,9007199254740995]",
+            "[9007199254740993.0,9007199254740995.0]",
+            "[9.007199254740993e15,9.007199254740995e15]",
+        ):
+            with self.subTest(range_key=range_key):
+                result = color_code_dataframe(df, {range_key: "#0000ff"})
+                self.assertEqual(
+                    result["val"].dropna().to_dict(), {1: "#0000ff", 2: "#0000ff"}
+                )
 
+    def test_color_code_dataframe_decimal_float_endpoints(self):
+        """Non-dyadic float values match inclusive and exclusive decimal bounds."""
+        df = pandas.DataFrame({"val": [0.1, 0.15, 0.2, 0.8]})
+        legend = {
+            "[0.1, 0.15]": "#0000ff",
+            "(0.15, 0.2]": "#00ff00",
+            "(0.2, 0.80]": "#ff0000",
+        }
         result = color_code_dataframe(df, legend)
-
-        self.assertEqual(result["val"].dropna().to_dict(), {1: "#0000ff", 2: "#0000ff"})
+        self.assertEqual(
+            result["val"].tolist(),
+            ["#0000ff", "#0000ff", "#00ff00", "#ff0000"],
+        )
 
     def test_color_code_dataframe_with_classify_legend(self):
         """Range legends returned by classify() map float/negative values to colors."""
