@@ -19065,6 +19065,7 @@ def color_code_dataframe(
         >>> color_df = color_code_dataframe(df, cat_legend)
     """
 
+    from decimal import Decimal, InvalidOperation
     import geopandas as gpd
     import re
 
@@ -19106,6 +19107,47 @@ def color_code_dataframe(
             nodata_color = legend_dict[key]
             break
 
+    num_pattern = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+    range_pattern = re.compile(
+        rf"([\[\(])\s*({num_pattern})\s*,\s*({num_pattern})\s*([\]\)])"
+    )
+
+    def parse_bound(token: str) -> Union[int, Decimal]:
+        try:
+            return int(token)
+        except ValueError:
+            return Decimal(token)
+
+    parsed_ranges: List[
+        Tuple[Union[int, Decimal], Union[int, Decimal], bool, bool, Any]
+    ] = []
+    if is_range_legend:
+        for range_str, color in legend_dict.items():
+            # Skip the Nodata entry
+            if not isinstance(range_str, str) or range_str.lower() == "nodata":
+                continue
+
+            # Parse range strings like "[ 182913, 357522]", "[-0.50, 0.15]", or "(1e-3, 2.5e2]"
+            match = range_pattern.search(range_str)
+            if not match:
+                continue
+
+            try:
+                lower_bound = parse_bound(match.group(2))
+                upper_bound = parse_bound(match.group(3))
+            except InvalidOperation:
+                continue
+
+            parsed_ranges.append(
+                (
+                    lower_bound,
+                    upper_bound,
+                    match.group(1) == "[",
+                    match.group(4) == "]",
+                    color,
+                )
+            )
+
     # Function to get color based on numeric value and range legend
     def get_color_for_numeric(value: Any) -> Optional[str]:
         """Maps a numeric value to a color based on the range legend.
@@ -19119,30 +19161,37 @@ def color_code_dataframe(
         if pd.isna(value) or value is None:
             return nodata_color
 
-        if not isinstance(value, (int, float)):
+        if not isinstance(value, (int, float, np.integer, np.floating)):
             return nodata_color
 
-        for range_str, color in legend_dict.items():
-            # Skip the Nodata entry
-            if isinstance(range_str, str) and range_str.lower() == "nodata":
-                continue
+        if isinstance(value, np.integer):
+            numeric_value: Union[int, Decimal] = int(value)
+        elif isinstance(value, (float, np.floating)):
+            float_value = float(value)
+            if float_value.is_integer():
+                numeric_value = int(float_value)
+            else:
+                numeric_value = Decimal(str(float_value))
+        else:
+            numeric_value = value
 
-            # Parse the range string like "[ 182913, 357522]" or "( 357522, 415584]"
-            match = re.search(r"[\[\(]\s*(\d+),\s*(\d+)[\]\)]", range_str)
-            if not match:
-                continue
-
-            lower_bound = int(match.group(1))
-            upper_bound = int(match.group(2))
-            lower_inclusive = range_str.startswith("[")
-            upper_inclusive = range_str.endswith("]")
-
+        for (
+            lower_bound,
+            upper_bound,
+            lower_inclusive,
+            upper_inclusive,
+            color,
+        ) in parsed_ranges:
             # Check if the value is within the range
             above_lower = (
-                value >= lower_bound if lower_inclusive else value > lower_bound
+                numeric_value >= lower_bound
+                if lower_inclusive
+                else numeric_value > lower_bound
             )
             below_upper = (
-                value <= upper_bound if upper_inclusive else value < upper_bound
+                numeric_value <= upper_bound
+                if upper_inclusive
+                else numeric_value < upper_bound
             )
 
             if above_lower and below_upper:
