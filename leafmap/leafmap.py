@@ -2037,7 +2037,7 @@ class Map(ipyleaflet.Map):
         index = 0
 
         layers = []
-        for idx, row in df.iterrows():
+        for row in df.to_dict("records"):
             html = ""
             for p in popup:
                 html = (
