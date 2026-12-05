@@ -6,6 +6,7 @@ on:
 
 jobs:
     push_to_registries:
+        if: ${{ !github.event.repository.fork }}
         name: Push Docker image to multiple registries
         runs-on: ubuntu-latest
         permissions:
