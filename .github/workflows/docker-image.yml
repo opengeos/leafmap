@@ -24,6 +24,11 @@ jobs:
               uses: docker/setup-buildx-action@v4
 
             - name: Log in to GitHub Container Registry (ghcr.io)
+              id: registry-login
+              if: >-
+                  ${{ !github.event.repository.fork &&
+                      (github.event_name != 'pull_request' ||
+                       github.event.pull_request.head.repo.full_name == github.repository) }}
               uses: docker/login-action@v4
               with:
                   registry: ghcr.io
@@ -32,6 +37,7 @@ jobs:
 
             - name: Set Docker image tags
               id: meta
+              if: steps.registry-login.outcome == 'success'
               run: |
                   REPO=ghcr.io/${{ github.repository_owner }}/${{ github.event.repository.name }}
 
@@ -50,12 +56,12 @@ jobs:
                     echo "tags=${REPO}:dev" >> $GITHUB_OUTPUT
                   fi
 
-            - name: Build and push multi-platform image
+            - name: Build multi-platform image
               uses: docker/build-push-action@v7
               with:
                   context: .
                   platforms: linux/amd64,linux/arm64
-                  push: true
+                  push: ${{ steps.registry-login.outcome == 'success' }}
                   tags: ${{ steps.meta.outputs.tags }}
                   provenance: false
                   cache-from: type=gha
