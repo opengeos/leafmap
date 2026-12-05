@@ -7777,13 +7777,25 @@ def vector_area(vector, unit="m2", crs=None):
 
     if crs is None:
         from pyproj import Geod
+        from shapely.geometry import GeometryCollection, MultiPolygon, Polygon
 
         geod = Geod(ellps="WGS84")
-        area = sum(
-            abs(geod.geometry_area_perimeter(geom)[0])
-            for geom in gdf.to_crs("EPSG:4326").geometry
-            if geom is not None and not geom.is_empty
-        )
+
+        def ring_area(ring):
+            return abs(geod.polygon_area_perimeter(*ring.coords.xy)[0])
+
+        def polygonal_area(geometry):
+            if geometry is None or geometry.is_empty:
+                return 0
+            if isinstance(geometry, Polygon):
+                return ring_area(geometry.exterior) - sum(
+                    ring_area(ring) for ring in geometry.interiors
+                )
+            if isinstance(geometry, (MultiPolygon, GeometryCollection)):
+                return sum(polygonal_area(part) for part in geometry.geoms)
+            return 0
+
+        area = sum(polygonal_area(geom) for geom in gdf.to_crs("EPSG:4326").geometry)
     else:
         area = gdf.to_crs(crs).area.sum()
 
