@@ -19166,17 +19166,8 @@ def color_code_dataframe(
 
         if isinstance(value, np.integer):
             numeric_value: Union[int, Decimal] = int(value)
-        elif isinstance(value, np.longdouble):
-            if np.isfinite(value) and value == np.trunc(value):
-                numeric_value = int(value)
-            else:
-                numeric_value = Decimal(str(value))
         elif isinstance(value, (float, np.floating)):
-            float_value = float(value)
-            if float_value.is_integer():
-                numeric_value = int(float_value)
-            else:
-                numeric_value = Decimal(str(float_value))
+            numeric_value = Decimal(str(value))
         else:
             numeric_value = value
 
@@ -19272,7 +19263,12 @@ def color_code_dataframe(
 
     # Replace each value with its corresponding color
     for col in columns_to_process:
-        df[col] = df[col].apply(get_color)
+        series = df[col]
+        if is_range_legend and pd.api.types.is_float_dtype(series.dtype):
+            # Iterate over the array to preserve each scalar's floating-point dtype.
+            df[col] = [get_color(value) for value in series.array]
+        else:
+            df[col] = series.apply(get_color)
 
     return df
 

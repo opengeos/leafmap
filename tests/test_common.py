@@ -236,6 +236,23 @@ class TestCommon(unittest.TestCase):
         result = color_code_dataframe(df, legend)
         self.assertEqual(result[column].tolist(), ["#ff0000", "#00ff00"])
 
+    def test_color_code_dataframe_numpy_float_endpoints(self):
+        for dtype in ("float16", "float32", "Float32", object):
+            with self.subTest(dtype=dtype):
+                column = "2026-01-01"
+                df = pandas.DataFrame(
+                    {column: pandas.Series([np.float32("0.1"), None], dtype=dtype)}
+                )
+                legend = {"[0.1,0.1]": "#0000ff", "Nodata": "#cccccc"}
+                result = color_code_dataframe(df, legend)
+                self.assertEqual(result[column].tolist(), ["#0000ff", "#cccccc"])
+
+    def test_color_code_dataframe_integral_float_scientific_endpoint(self):
+        df = pandas.DataFrame({"val": [1e23]})
+        legend = {"[0,1e23)": "#0000ff", "[1e23,2e23]": "#ff0000"}
+        result = color_code_dataframe(df, legend)
+        self.assertEqual(result["val"].tolist(), ["#ff0000"])
+
     def test_color_code_dataframe_decimal_float_endpoints(self):
         """Non-dyadic float values match inclusive and exclusive decimal bounds."""
         df = pandas.DataFrame({"val": [0.1, 0.15, 0.2, 0.8]})
