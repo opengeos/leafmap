@@ -77,6 +77,16 @@ def test_polygon_subtracts_hole_with_same_winding_as_shell():
     assert vector_area(with_hole, unit="km2") == pytest.approx(_geodesic_km2(expected))
 
 
+def test_rejects_a_hole_larger_than_the_measured_shell():
+    shell = box(-179, -80, 179, 80)
+    hole = box(-10, -10, 10, 10)
+    polygon = Polygon(shell.exterior.coords, [hole.exterior.coords])
+    gdf = gpd.GeoDataFrame(geometry=[polygon], crs=4326)
+
+    with pytest.raises(ValueError, match="holes exceed the measured shell area"):
+        vector_area(gdf)
+
+
 def test_only_polygonal_members_contribute_area():
     line = LineString([(0, 0), (1, 0), (1, 1)])
     polygon = box(0, 0, 1, 1)

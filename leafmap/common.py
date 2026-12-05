@@ -7761,9 +7761,14 @@ def vector_area(vector, unit="m2", crs=None):
             such as 'EPSG:6933'. Defaults to None, which measures the geodesic area on the
             WGS84 ellipsoid, the area on the ground. A conformal CRS such as Web Mercator
             ('EPSG:3857') inflates areas away from the equator (about four times at 60 degrees).
+            The geodesic calculation assumes each polygon ring encloses at most half the
+            ellipsoid. For larger polygons, pass a suitable equal-area CRS.
 
     Returns:
         The area of the vector.
+
+    Raises:
+        ValueError: The measured geodesic area of a polygon's holes exceeds its shell area.
     """
     import geopandas as gpd
 
@@ -7788,9 +7793,15 @@ def vector_area(vector, unit="m2", crs=None):
             if geometry is None or geometry.is_empty:
                 return 0
             if isinstance(geometry, Polygon):
-                return ring_area(geometry.exterior) - sum(
+                area = ring_area(geometry.exterior) - sum(
                     ring_area(ring) for ring in geometry.interiors
                 )
+                if area < 0:
+                    raise ValueError(
+                        "Polygon holes exceed the measured shell area. "
+                        "For polygons larger than half the ellipsoid, pass a suitable equal-area CRS."
+                    )
+                return area
             if isinstance(geometry, (MultiPolygon, GeometryCollection)):
                 return sum(polygonal_area(part) for part in geometry.geoms)
             return 0
