@@ -19166,6 +19166,11 @@ def color_code_dataframe(
 
         if isinstance(value, np.integer):
             numeric_value: Union[int, Decimal] = int(value)
+        elif isinstance(value, np.longdouble):
+            if np.isfinite(value) and value == np.trunc(value):
+                numeric_value = int(value)
+            else:
+                numeric_value = Decimal(str(value))
         elif isinstance(value, (float, np.floating)):
             float_value = float(value)
             if float_value.is_integer():

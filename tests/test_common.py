@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 import geopandas
+import numpy as np
 import pandas
 import requests
 from pmtiles.tile import MagicNumberNotFound
@@ -212,6 +213,28 @@ class TestCommon(unittest.TestCase):
                 self.assertEqual(
                     result["val"].dropna().to_dict(), {1: "#0000ff", 2: "#0000ff"}
                 )
+
+    def test_color_code_dataframe_preserves_extended_precision(self):
+        if np.finfo(np.longdouble).nmant <= np.finfo(float).nmant:
+            self.skipTest("NumPy longdouble has no extra precision on this platform")
+
+        column = "2026-01-01"
+        df = pandas.DataFrame(
+            {
+                column: [
+                    np.longdouble("9007199254740993"),
+                    np.longdouble("0.10000000000000001"),
+                ]
+            },
+            dtype=object,
+        )
+        legend = {
+            "[9007199254740992,9007199254740992]": "#0000ff",
+            "[9007199254740993,9007199254740993]": "#ff0000",
+            "[0.10000000000000001,0.10000000000000001]": "#00ff00",
+        }
+        result = color_code_dataframe(df, legend)
+        self.assertEqual(result[column].tolist(), ["#ff0000", "#00ff00"])
 
     def test_color_code_dataframe_decimal_float_endpoints(self):
         """Non-dyadic float values match inclusive and exclusive decimal bounds."""
