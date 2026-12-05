@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 import geopandas
+import numpy as np
 import pandas
 import requests
 from pmtiles.tile import MagicNumberNotFound
@@ -166,6 +167,121 @@ class TestCommon(unittest.TestCase):
                 out_gif = os.path.join(tmp_dir, f"out_{index}.gif")
                 add_text_to_gif(in_gif, out_gif, **kwargs)
                 self.assertTrue(os.path.exists(out_gif))
+
+    def test_color_code_dataframe_float_and_negative_ranges(self):
+        """Numeric range legends support negative, floating-point, and scientific bounds."""
+        df = pandas.DataFrame({"val": [-10.5, -2.5, 0.0, 5.25, 10.5, 50.0, None]})
+        legend = {
+            "[-10.5, 0.0]": "#0000ff",
+            "(0.0, 10.5)": "#00ff00",
+            " [10.5, 1e2] ": "#ff0000",
+            "Nodata": "#cccccc",
+        }
+        result = color_code_dataframe(df, legend)
+        self.assertEqual(
+            result["val"].tolist(),
+            [
+                "#0000ff",
+                "#0000ff",
+                "#0000ff",
+                "#00ff00",
+                "#ff0000",
+                "#ff0000",
+                "#cccccc",
+            ],
+        )
+
+    def test_color_code_dataframe_preserves_large_integer_range_bounds(self):
+        df = pandas.DataFrame(
+            {
+                "val": [
+                    9007199254740992,
+                    9007199254740993,
+                    9007199254740995,
+                    9007199254740996,
+                ]
+            },
+            dtype="int64",
+        )
+        for range_key in (
+            "[9007199254740993,9007199254740995]",
+            "[9007199254740993.0,9007199254740995.0]",
+            "[9.007199254740993e15,9.007199254740995e15]",
+        ):
+            with self.subTest(range_key=range_key):
+                result = color_code_dataframe(df, {range_key: "#0000ff"})
+                self.assertEqual(
+                    result["val"].dropna().to_dict(), {1: "#0000ff", 2: "#0000ff"}
+                )
+
+    def test_color_code_dataframe_preserves_extended_precision(self):
+        if np.finfo(np.longdouble).nmant <= np.finfo(float).nmant:
+            self.skipTest("NumPy longdouble has no extra precision on this platform")
+
+        column = "2026-01-01"
+        df = pandas.DataFrame(
+            {
+                column: [
+                    np.longdouble("9007199254740993"),
+                    np.longdouble("0.10000000000000001"),
+                ]
+            },
+            dtype=object,
+        )
+        legend = {
+            "[9007199254740992,9007199254740992]": "#0000ff",
+            "[9007199254740993,9007199254740993]": "#ff0000",
+            "[0.10000000000000001,0.10000000000000001]": "#00ff00",
+        }
+        result = color_code_dataframe(df, legend)
+        self.assertEqual(result[column].tolist(), ["#ff0000", "#00ff00"])
+
+    def test_color_code_dataframe_numpy_float_endpoints(self):
+        for dtype in ("float16", "float32", "Float32", object):
+            with self.subTest(dtype=dtype):
+                column = "2026-01-01"
+                df = pandas.DataFrame(
+                    {column: pandas.Series([np.float32("0.1"), None], dtype=dtype)}
+                )
+                legend = {"[0.1,0.1]": "#0000ff", "Nodata": "#cccccc"}
+                result = color_code_dataframe(df, legend)
+                self.assertEqual(result[column].tolist(), ["#0000ff", "#cccccc"])
+
+    def test_color_code_dataframe_integral_float_scientific_endpoint(self):
+        df = pandas.DataFrame({"val": [1e23]})
+        legend = {"[0,1e23)": "#0000ff", "[1e23,2e23]": "#ff0000"}
+        result = color_code_dataframe(df, legend)
+        self.assertEqual(result["val"].tolist(), ["#ff0000"])
+
+    def test_color_code_dataframe_decimal_float_endpoints(self):
+        """Non-dyadic float values match inclusive and exclusive decimal bounds."""
+        df = pandas.DataFrame({"val": [0.1, 0.15, 0.2, 0.8]})
+        legend = {
+            "[0.1, 0.15]": "#0000ff",
+            "(0.15, 0.2]": "#00ff00",
+            "(0.2, 0.80]": "#ff0000",
+        }
+        result = color_code_dataframe(df, legend)
+        self.assertEqual(
+            result["val"].tolist(),
+            ["#0000ff", "#0000ff", "#00ff00", "#ff0000"],
+        )
+
+    def test_color_code_dataframe_with_classify_legend(self):
+        """Range legends returned by classify() map float/negative values to colors."""
+        df = pandas.DataFrame({"ndvi": [-0.5, 0.0, 0.25, 0.8]})
+        _, legend = classify(df, "ndvi", scheme="EqualInterval", k=2)
+        result = color_code_dataframe(df, legend)
+        expected_colors = list(legend.values())
+        self.assertEqual(
+            result["ndvi"].tolist(),
+            [
+                expected_colors[0],
+                expected_colors[0],
+                expected_colors[1],
+                expected_colors[1],
+            ],
+        )
 
 
 if __name__ == "__main__":
