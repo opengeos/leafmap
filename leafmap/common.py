@@ -7751,15 +7751,24 @@ def bbox_to_polygon(bbox) -> Any:
     return Polygon.from_bounds(*bbox)
 
 
-def vector_area(vector, unit="m2", crs="epsg:3857"):
+def vector_area(vector, unit="m2", crs=None):
     """Calculate the area of a vector.
 
     Args:
-        vector (str): A local path or HTTP URL to a vector.
+        vector (str | gpd.GeoDataFrame): A local path or HTTP URL to a vector, or a GeoDataFrame.
         unit (str, optional): The unit of the area, can be 'm2', 'km2', 'ha', or 'acres'. Defaults to 'm2'.
+        crs (str, optional): A projected CRS to measure the area in, e.g. an equal-area CRS
+            such as 'EPSG:6933'. Defaults to None, which measures the geodesic area on the
+            WGS84 ellipsoid, the area on the ground. A conformal CRS such as Web Mercator
+            ('EPSG:3857') inflates areas away from the equator (about four times at 60 degrees).
+            The geodesic calculation assumes each polygon ring encloses at most half the
+            ellipsoid. For larger polygons, pass a suitable equal-area CRS.
 
     Returns:
         The area of the vector.
+
+    Raises:
+        ValueError: The measured geodesic area of a polygon's holes exceeds its shell area.
     """
     import geopandas as gpd
 
@@ -7771,7 +7780,35 @@ def vector_area(vector, unit="m2", crs="epsg:3857"):
         gdf = None
         raise ValueError("Invalid input vector.")
 
-    area = gdf.to_crs(crs).area.sum()
+    if crs is None:
+        from pyproj import Geod
+        from shapely.geometry import GeometryCollection, MultiPolygon, Polygon
+
+        geod = Geod(ellps="WGS84")
+
+        def ring_area(ring):
+            return abs(geod.polygon_area_perimeter(*ring.coords.xy)[0])
+
+        def polygonal_area(geometry):
+            if geometry is None or geometry.is_empty:
+                return 0
+            if isinstance(geometry, Polygon):
+                area = ring_area(geometry.exterior) - sum(
+                    ring_area(ring) for ring in geometry.interiors
+                )
+                if area < 0:
+                    raise ValueError(
+                        "Polygon holes exceed the measured shell area. "
+                        "For polygons larger than half the ellipsoid, pass a suitable equal-area CRS."
+                    )
+                return area
+            if isinstance(geometry, (MultiPolygon, GeometryCollection)):
+                return sum(polygonal_area(part) for part in geometry.geoms)
+            return 0
+
+        area = sum(polygonal_area(geom) for geom in gdf.to_crs("EPSG:4326").geometry)
+    else:
+        area = gdf.to_crs(crs).area.sum()
 
     if unit == "m2":
         return area
