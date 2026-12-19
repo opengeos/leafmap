@@ -963,6 +963,9 @@ def df_to_geojson(
 
     from geojson import Feature, FeatureCollection, Point
 
+    if not df.columns.is_unique:
+        raise ValueError("GeoJSON properties require unique column names.")
+
     if out_geojson is not None:
         out_dir = os.path.dirname(os.path.abspath(out_geojson))
         if not os.path.exists(out_dir):

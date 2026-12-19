@@ -35,6 +35,14 @@ class TestRowValueTypes(unittest.TestCase):
             self.assertIsInstance(value, int)
         self.assertEqual(exported, station_ids)
 
+    def test_df_to_geojson_rejects_duplicate_columns(self):
+        df = pd.DataFrame(
+            [[1.25, 40.5, 31, 57]],
+            columns=["longitude", "latitude", "id", "id"],
+        )
+        with self.assertRaisesRegex(ValueError, "unique column names"):
+            df_to_geojson(df)
+
     def test_folium_point_popups(self):
         m = foliumap.Map()
         m.add_points_from_xy(_points())
