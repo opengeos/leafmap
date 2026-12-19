@@ -968,13 +968,14 @@ def df_to_geojson(
         if not os.path.exists(out_dir):
             os.makedirs(out_dir)
 
-    features = df.apply(
-        lambda row: Feature(
+    # Building a Series per row can round large IDs to floats.
+    features = [
+        Feature(
             geometry=Point((float(row[longitude]), float(row[latitude]))),
-            properties=dict(row),
-        ),
-        axis=1,
-    ).tolist()
+            properties=row,
+        )
+        for row in df.to_dict("records")
+    ]
 
     geojson = FeatureCollection(features=features)
 
