@@ -9865,7 +9865,9 @@ def zonal_stats(
 
     Args:
         vectors (str | list | GeoDataFrame): path to an vector source or geo-like python objects.
-        raster (str | ndarray): ndarray or path to a GDAL raster source.
+            Vectors without a CRS are assumed to be in the CRS of the raster.
+        raster (str | ndarray | DatasetReader | DataArray): ndarray, rasterio dataset, xarray.DataArray,
+            or path to a GDAL raster source. An ndarray has no CRS, so the vectors must match it.
         layer (int, optional): If vectors is a path to an fiona source, specify the vector layer to
             use either by name or number. Defaults to 0
         band_num (int | str, optional): If raster is a GDAL source, the band number to use (counting from 1). defaults to 1.
@@ -9903,24 +9905,40 @@ def zonal_stats(
 
     try:
         import rasterstats
+        from rasterstats.io import read_features
     except ImportError:
         raise ImportError(
             "rasterstats is not installed. Install it with pip install rasterstats"
         )
     try:
+        raster_crs = None
         if isinstance(raster, str):
             with rasterio.open(raster, **open_raster_args) as src:
                 affine = src.transform
-                nodata = src.nodata
+                nodata = src.nodata if nodata is None else nodata
                 array = src.read(band_num, masked=True)
                 raster_crs = src.crs
         elif isinstance(raster, rasterio.io.DatasetReader):
             affine = raster.transform
-            nodata = raster.nodata
+            nodata = raster.nodata if nodata is None else nodata
             array = raster.read(band_num, masked=True)
             raster_crs = raster.crs
         elif isinstance(raster, xr.DataArray):
-            array = raster
+            import rioxarray  # noqa: F401, registers the rio accessor
+
+            array = raster.transpose(..., raster.rio.y_dim, raster.rio.x_dim).values
+            if array.ndim == 3:
+                array = array[band_num - 1]
+            if affine is None:
+                affine = raster.rio.transform(recalc=True)
+                if affine.e > 0:
+                    # rasterstats needs the rows to run from north to south
+                    top = affine.f + affine.e * array.shape[0]
+                    array = array[::-1]
+                    affine = rasterio.Affine(
+                        affine.a, affine.b, affine.c, affine.d, -affine.e, top
+                    )
+            nodata = raster.rio.nodata if nodata is None else nodata
             raster_crs = raster.rio.crs
         else:
             array = raster
@@ -9928,13 +9946,18 @@ def zonal_stats(
         if isinstance(vectors, str):
             gdf = gpd.read_file(vectors, **open_vector_args)
         elif isinstance(vectors, list):
-            gdf = gpd.GeoDataFrame.from_features(vectors)
+            gdf = gpd.GeoDataFrame.from_features(read_features(vectors))
         else:
             gdf = vectors
 
+        if gdf.crs is None and raster_crs is not None:
+            gdf = gdf.set_crs(raster_crs)
+
         vector_crs = gdf.crs
 
-        if gdf.crs.is_geographic:
+        if raster_crs is None:
+            pass  # There is no CRS to reproject the vectors to
+        elif gdf.crs.is_geographic:
             if not raster_crs.is_geographic:
                 gdf = gdf.to_crs(raster_crs)
         elif gdf.crs != raster_crs:
@@ -9968,9 +9991,8 @@ def zonal_stats(
             if dst_crs is None:
                 dst_crs = vector_crs
 
-            out_gdf = gpd.GeoDataFrame.from_features(result)
-            out_gdf.crs = raster_crs
-            return out_gdf.to_crs(dst_crs)
+            out_gdf = gpd.GeoDataFrame.from_features(result, crs=gdf.crs)
+            return out_gdf if dst_crs is None else out_gdf.to_crs(dst_crs)
         else:
             return result
 
