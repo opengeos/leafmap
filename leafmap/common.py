@@ -18394,7 +18394,9 @@ def get_max_pixel_coords(
         if hasattr(shapely, "transform"):
             return shapely.transform(
                 geom,
-                lambda coords: np.column_stack(_xy_to_pixel(coords[:, 0], coords[:, 1])),
+                lambda coords: np.column_stack(
+                    _xy_to_pixel(coords[:, 0], coords[:, 1])
+                ),
             )
         from shapely.ops import transform as shp_transform
 
@@ -18824,7 +18826,9 @@ def get_max_pixel_coords(
                         inside[finite] = hit
                     else:
                         inside[finite] = [
-                            any(p.contains(ShapelyPoint(px, py)) for p in prepared_polys)
+                            any(
+                                p.contains(ShapelyPoint(px, py)) for p in prepared_polys
+                            )
                             for px, py in zip(fx, fy)
                         ]
                     if not np.any(inside):
@@ -18904,10 +18908,7 @@ def get_max_pixel_coords(
                 if (
                     best_candidate is None
                     or win_val > best_candidate[1]
-                    or (
-                        win_val == best_candidate[1]
-                        and global_idx < best_candidate[0]
-                    )
+                    or (win_val == best_candidate[1] and global_idx < best_candidate[0])
                 ):
                     best_candidate = (global_idx, win_val)
             if best_candidate is None:
