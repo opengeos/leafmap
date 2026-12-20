@@ -18604,7 +18604,8 @@ def get_max_pixel_coords(
                         "FeatureCollection, Feature, or geometry dict."
                     )
                 gdf = gpd.GeoDataFrame(
-                    geometry=[shape(g) for g in raw_geoms], crs=roi_crs
+                    geometry=[shape(g) for g in raw_geoms],
+                    crs=roi_crs or "EPSG:4326",
                 )
             else:
                 raise ValueError(

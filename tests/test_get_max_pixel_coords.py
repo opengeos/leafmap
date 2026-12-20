@@ -262,12 +262,27 @@ def test_unreferenced_raster_keeps_native_coords(tmp_path):
     assert reloaded.crs is None
     assert reloaded["max_value"].iloc[0] == pytest.approx(5.0)
 
-    # A georeferenced ROI on a CRS-less raster must raise rather than guess alignment,
-    # whereas an explicit CRS-less ROI evaluates in native coordinates.
+    # A georeferenced ROI (including implicit-WGS84 GeoJSON) on a CRS-less raster
+    # must raise rather than guess alignment, whereas an explicit CRS-less ROI
+    # evaluates in native coordinates.
     with pytest.raises(ValueError, match="has no CRS"):
         get_max_pixel_coords(
             tif,
             roi=gpd.GeoDataFrame(geometry=[box(0.0, 2.0, 2.0, 4.0)], crs="EPSG:4326"),
+        )
+    with pytest.raises(ValueError, match="has no CRS"):
+        get_max_pixel_coords(
+            tif,
+            roi={
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "type": "Feature",
+                        "geometry": mapping(Point(1.5, 3.5)),
+                        "properties": {},
+                    }
+                ],
+            },
         )
     native_roi = gpd.GeoDataFrame(geometry=[box(0.0, 2.0, 1.0, 4.0)], crs=None)
     res_native = get_max_pixel_coords(tif, roi=native_roi, return_gdf=False)
