@@ -262,6 +262,17 @@ def test_unreferenced_raster_keeps_native_coords(tmp_path):
     assert reloaded.crs is None
     assert reloaded["max_value"].iloc[0] == pytest.approx(5.0)
 
+    # A georeferenced ROI on a CRS-less raster must raise rather than guess alignment,
+    # whereas an explicit CRS-less ROI evaluates in native coordinates.
+    with pytest.raises(ValueError, match="has no CRS"):
+        get_max_pixel_coords(
+            tif,
+            roi=gpd.GeoDataFrame(geometry=[box(0.0, 2.0, 2.0, 4.0)], crs="EPSG:4326"),
+        )
+    native_roi = gpd.GeoDataFrame(geometry=[box(0.0, 2.0, 1.0, 4.0)], crs=None)
+    res_native = get_max_pixel_coords(tif, roi=native_roi, return_gdf=False)
+    assert res_native["max_value"] == pytest.approx(2.0)
+
 
 def test_roi_grid_aligned_points_retained(tmp_path):
     arr = np.arange(16, dtype=np.float32).reshape(4, 4)
@@ -564,6 +575,7 @@ def test_complex_and_uint64_export_and_nan_masking(tmp_path):
         ("huge", 1e32),
         ("tiny", 1e-20),
         ("small_prec", 1.2345e-12),
+        ("long_tail", 1.0000001e-9),
     ]:
         ext_tif = _write_raster(
             tmp_path / f"{extreme_name}.tif",
@@ -572,12 +584,23 @@ def test_complex_and_uint64_export_and_nan_masking(tmp_path):
         shp_out = tmp_path / f"{extreme_name}.shp"
         gdf_ext = get_max_pixel_coords(ext_tif, output=str(shp_out))
         assert gdf_ext["max_value"].iloc[0] == pytest.approx(
-            extreme_val, rel=1e-6, abs=0
+            extreme_val, rel=1e-12, abs=0
         )
         reloaded_ext = gpd.read_file(shp_out)
         assert float(reloaded_ext["max_value"].iloc[0]) == pytest.approx(
-            extreme_val, rel=1e-6, abs=0
+            extreme_val, rel=1e-12, abs=0
         )
+
+    # Ordinary float32 maxima stay numeric in Shapefile exports.
+    f32_tif = _write_raster(
+        tmp_path / "f32_normal.tif",
+        np.array([[0.0, 0.1], [0.0, 0.0]], dtype=np.float32),
+    )
+    f32_shp = tmp_path / "f32_normal.shp"
+    get_max_pixel_coords(f32_tif, output=str(f32_shp))
+    reloaded_f32 = gpd.read_file(f32_shp)
+    assert np.issubdtype(reloaded_f32["max_value"].dtype, np.floating)
+    assert reloaded_f32["max_value"].iloc[0] == pytest.approx(0.1, rel=1e-6)
 
     # Extensionless output defaults to Shapefile in GeoPandas.
     tiny_tif = _write_raster(

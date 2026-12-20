@@ -18622,7 +18622,12 @@ def get_max_pixel_coords(
             # Reproject atomic ROI components to match the raster's CRS if necessary
             source_crs_polygons = []
             roi_crs = gdf.crs if gdf.crs is not None else "EPSG:4326"
-            if dataset.crs is not None:
+            if dataset.crs is None:
+                if gdf.crs is not None:
+                    raise ValueError(
+                        "Cannot align a georeferenced ROI with a raster that has no CRS."
+                    )
+            else:
                 geom_series = gpd.GeoSeries(atomic_geoms, crs=roi_crs)
                 if geom_series.crs != dataset.crs:
                     raster_crs_box = shapely_box(*dataset.bounds)
@@ -19014,7 +19019,7 @@ def get_max_pixel_coords(
                         and (
                             abs(max_value) >= 1e15
                             or abs(max_value - round(max_value, 15))
-                            > 1e-6 * abs(max_value)
+                            > 1e-12 * abs(max_value)
                         )
                     )
                 )
