@@ -18333,88 +18333,703 @@ def get_max_pixel_coords(
     Find the geographic coordinates of the maximum pixel value in a GeoTIFF.
 
     Args:
-        geotiff_path (str): Path to the GeoTIFF file.
-        band_idx (int): Band index to use (default is 1).
-        roi (str): Path to a vector dataset containing the region of interest (default is None).
-        dst_crs (str): Desired output coordinate system in EPSG format (e.g., "EPSG:4326").
-        output (str): Path to save the output GeoDataFrame (default is None).
+        geotiff_path (str | PathLike): Path to the GeoTIFF file.
+        band_idx (int): Band index to use (1-based, default is 1).
+        roi (str | PathLike | dict | gpd.GeoDataFrame | gpd.GeoSeries, optional):
+            Region of interest as a vector file path, GeoJSON dictionary
+            (FeatureCollection, Feature, or geometry), GeoDataFrame, or
+            GeoSeries (default is None).
+        dst_crs (str | None): Desired output coordinate system in EPSG format
+            (e.g., "EPSG:4326"). If None, keeps the raster's CRS.
+        output (str | PathLike, optional): Path to save the output GeoDataFrame
+            (default is None).
         return_gdf (bool): Whether to return a GeoDataFrame (default is True).
 
     Returns:
-        Maximum pixel value and its geographic coordinates in the specified CRS.
+        gpd.GeoDataFrame or dict: Maximum pixel value and its geographic
+            coordinates in the specified CRS.
     """
+    import math
+
     import geopandas as gpd
     import numpy as np
+    import pyproj
     import rasterio
-    from rasterio.mask import mask
-    from rasterio.warp import transform, transform_geom
+    import shapely
+    from affine import Affine
+    from rasterio.features import geometry_mask
+    from rasterio.warp import transform
+    from rasterio.windows import Window
+    from shapely.geometry import Point as ShapelyPoint
+    from shapely.geometry import box as shapely_box
+    from shapely.geometry import shape
+    from shapely.prepared import prep
+
+    def _iter_atomic_geoms(geoms):
+        for geom in geoms:
+            if geom is None or geom.is_empty:
+                continue
+            if hasattr(geom, "geoms"):
+                yield from _iter_atomic_geoms(geom.geoms)
+            else:
+                yield geom
+
+    def _snap_near_int(values, scale=1.0, base_tol=1e-9):
+        tol = np.maximum(base_tol, 64.0 * np.finfo(np.float64).eps * scale)
+        rounded = np.round(values)
+        return np.where(np.abs(values - rounded) <= tol, rounded, values)
+
+    def _transform_geom_to_pixel(geom, inv_transform, base_tol=1e-9):
+        def _xy_to_pixel(x, y):
+            ax = inv_transform.a * x
+            by = inv_transform.b * y
+            dx = inv_transform.d * x
+            ey = inv_transform.e * y
+            col_scale = np.abs(ax) + np.abs(by) + abs(inv_transform.c)
+            row_scale = np.abs(dx) + np.abs(ey) + abs(inv_transform.f)
+            cols = _snap_near_int(ax + by + inv_transform.c, col_scale, base_tol)
+            rows = _snap_near_int(dx + ey + inv_transform.f, row_scale, base_tol)
+            return cols, rows
+
+        if hasattr(shapely, "transform"):
+            return shapely.transform(
+                geom,
+                lambda coords: np.column_stack(_xy_to_pixel(coords[:, 0], coords[:, 1])),
+            )
+        from shapely.ops import transform as shp_transform
+
+        def _legacy_transform(x, y, z=None):
+            cols, rows = _xy_to_pixel(
+                np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64)
+            )
+            if np.ndim(x) == 0:
+                cols, rows = float(cols), float(rows)
+            return (cols, rows) if z is None else (cols, rows, z)
+
+        return shp_transform(_legacy_transform, geom)
+
+    def _geom_dim(geom):
+        gtype = geom.geom_type
+        if "Polygon" in gtype:
+            return 2
+        if "LineString" in gtype or "LinearRing" in gtype:
+            return 1
+        return 0
+
+    def _repair_geom(geom):
+        if geom.is_valid:
+            return geom
+        if hasattr(shapely, "make_valid"):
+            return shapely.make_valid(geom)
+        return geom.buffer(0)
+
+    def _densify_for_reprojection(geom):
+        if not hasattr(shapely, "segmentize"):
+            return geom
+        minx, miny, maxx, maxy = geom.bounds
+        span = max(maxx - minx, maxy - miny)
+        if not (math.isfinite(span) and span > 0.0):
+            return geom
+        return shapely.segmentize(geom, max(span / 256.0, 1e-9))
+
+    def _split_antimeridian_line(line, x_center=0.0, half_world=180.0):
+        from shapely.geometry import LineString as ShapelyLineString
+
+        coords = [(pt[0], pt[1]) for pt in line.coords]
+        if len(coords) < 2:
+            return [ShapelyLineString(coords)] if coords else []
+        x_min = x_center - half_world
+        x_max = x_center + half_world
+        full_world = 2.0 * half_world
+        segments = []
+        current = [coords[0]]
+        for (x0, y0), (x1, y1) in zip(coords[:-1], coords[1:]):
+            dx = x1 - x0
+            if abs(dx) > half_world:
+                if dx > 0:
+                    adj_dx = dx - full_world
+                    t = (x_min - x0) / adj_dx
+                    y_cross = y0 + t * (y1 - y0)
+                    current.append((x_min, y_cross))
+                    if len(current) >= 2:
+                        segments.append(ShapelyLineString(current))
+                    current = [(x_max, y_cross), (x1, y1)]
+                else:
+                    adj_dx = dx + full_world
+                    t = (x_max - x0) / adj_dx
+                    y_cross = y0 + t * (y1 - y0)
+                    current.append((x_max, y_cross))
+                    if len(current) >= 2:
+                        segments.append(ShapelyLineString(current))
+                    current = [(x_min, y_cross), (x1, y1)]
+            else:
+                current.append((x1, y1))
+        if len(current) >= 2:
+            segments.append(ShapelyLineString(current))
+        return segments
+
+    def _cylindrical_wrap_params(crs):
+        if crs.is_geographic:
+            return 0.0, 180.0
+        try:
+            proj_dict = crs.to_dict()
+        except Exception:
+            return None
+        proj_name = proj_dict.get("proj")
+        if crs.to_epsg() == 3857 or proj_name in ("merc", "eqc", "cea", "mill"):
+            lon_0 = float(proj_dict.get("lon_0", 0.0))
+            try:
+                to_crs = pyproj.Transformer.from_crs("EPSG:4326", crs, always_xy=True)
+                x_center, _ = to_crs.transform(lon_0, 0.0)
+                x_quarter, _ = to_crs.transform(lon_0 + 90.0, 0.0)
+                half_world = 2.0 * abs(x_quarter - x_center)
+                if (
+                    math.isfinite(x_center)
+                    and math.isfinite(half_world)
+                    and half_world > 0
+                ):
+                    return float(x_center), float(half_world)
+            except Exception:
+                return None
+        return None
+
+    def _iter_bounded_windows(dataset, band_idx, max_tile=1024):
+        for _, block_win in dataset.block_windows(band_idx):
+            r_start = int(block_win.row_off)
+            c_start = int(block_win.col_off)
+            r_stop = r_start + int(block_win.height)
+            c_stop = c_start + int(block_win.width)
+            for r0 in range(r_start, r_stop, max_tile):
+                win_h = min(max_tile, r_stop - r0)
+                for c0 in range(c_start, c_stop, max_tile):
+                    win_w = min(max_tile, c_stop - c0)
+                    yield Window(c0, r0, win_w, win_h)
+
+    def _find_max_valid_index(band_data, band_mask):
+        if band_data.size == 0:
+            raise ValueError("No valid pixels found in the raster.")
+
+        rows, cols = band_data.shape
+        is_inexact = np.issubdtype(band_data.dtype, np.inexact)
+        has_mask = band_mask is not np.ma.nomask and bool(np.any(band_mask))
+
+        if not has_mask:
+            max_scalar = np.max(band_data)
+            if not (is_inexact and np.isnan(max_scalar)):
+                idx = np.unravel_index(int(np.argmax(band_data)), band_data.shape)
+                return idx, max_scalar
+
+        chunk_rows = max(1, (1 << 20) // max(cols, 1))
+        best_val = None
+        best_idx = None
+        mask_is_scalar = has_mask and np.ndim(band_mask) == 0
+
+        for r0 in range(0, rows, chunk_rows):
+            r1 = min(r0 + chunk_rows, rows)
+            chunk = band_data[r0:r1]
+            if has_mask:
+                if mask_is_scalar:
+                    if bool(band_mask):
+                        continue
+                    cmask = np.isnan(chunk) if is_inexact else None
+                else:
+                    cmask = band_mask[r0:r1]
+                    if is_inexact:
+                        cmask = np.logical_or(cmask, np.isnan(chunk))
+            else:
+                cmask = np.isnan(chunk)
+
+            if cmask is not None:
+                if np.all(cmask):
+                    continue
+                cmax = np.ma.array(chunk, mask=cmask, copy=False).max()
+                if best_val is not None and cmax <= best_val:
+                    continue
+                c_local = int(np.argmax((chunk == cmax) & (~cmask)))
+            else:
+                cmax = np.max(chunk)
+                if best_val is not None and cmax <= best_val:
+                    continue
+                c_local = int(np.argmax(chunk))
+
+            dr, dc = divmod(c_local, cols)
+            best_val = cmax
+            best_idx = (r0 + dr, dc)
+
+        if best_idx is None:
+            raise ValueError("No valid pixels found in the raster.")
+        return best_idx, best_val
 
     with rasterio.open(geotiff_path) as dataset:
+        if (
+            isinstance(band_idx, bool)
+            or not isinstance(band_idx, (int, np.integer))
+            or not 1 <= int(band_idx) <= dataset.count
+        ):
+            raise IndexError(
+                f"band_idx {band_idx} is out of range for raster with "
+                f"{dataset.count} band(s)."
+            )
+        band_idx = int(band_idx)
+
         # If ROI is provided, handle potential CRS differences
-        if roi:
-            if isinstance(roi, str):
+        if roi is not None:
+            if isinstance(roi, (str, os.PathLike)):
                 gdf = gpd.read_file(roi)
             elif isinstance(roi, gpd.GeoDataFrame):
                 gdf = roi
+            elif isinstance(roi, gpd.GeoSeries):
+                gdf = gpd.GeoDataFrame(geometry=roi, crs=roi.crs)
             elif isinstance(roi, dict):
-                gdf = gpd.GeoDataFrame.from_features([roi])
+                roi_crs = roi.get("crs")
+                if isinstance(roi_crs, dict):
+                    roi_crs = roi_crs.get("properties", {}).get("name")
+                if roi.get("type") == "FeatureCollection":
+                    raw_geoms = [
+                        feat.get("geometry")
+                        for feat in roi.get("features", [])
+                        if isinstance(feat, dict) and feat.get("geometry") is not None
+                    ]
+                elif roi.get("type") == "Feature":
+                    raw_geoms = (
+                        [roi["geometry"]] if roi.get("geometry") is not None else []
+                    )
+                elif "type" in roi and ("coordinates" in roi or "geometries" in roi):
+                    raw_geoms = [roi]
+                else:
+                    raise ValueError(
+                        "Invalid GeoJSON ROI dictionary. Expected a "
+                        "FeatureCollection, Feature, or geometry dict."
+                    )
+                gdf = gpd.GeoDataFrame(
+                    geometry=[shape(g) for g in raw_geoms], crs=roi_crs
+                )
             else:
                 raise ValueError(
-                    "Invalid ROI input. Must be a file path or a GeoDataFrame."
-                )
-            roi_geojson = gdf.__geo_interface__
-
-            # Reproject ROI to match the raster's CRS if necessary
-            roi_crs = gdf.crs
-            if roi_crs is None:
-                roi_crs = "EPSG:4326"
-            if roi_crs != dataset.crs.to_string():
-                roi_geojson["features"][0]["geometry"] = transform_geom(
-                    roi_crs,
-                    dataset.crs.to_string(),
-                    roi_geojson["features"][0]["geometry"],
+                    "Invalid ROI input. Must be a file path, GeoJSON dict, "
+                    "GeoDataFrame, or GeoSeries."
                 )
 
-            # Mask the raster using the transformed ROI geometry
-            clipped_band, clipped_transform = mask(
-                dataset, [roi_geojson["features"][0]["geometry"]], crop=True
-            )
-            band = clipped_band[
-                band_idx - 1
-            ]  # Mask returns a 3D array (bands, rows, cols), so select the first band
-            transform_to_use = clipped_transform
+            if gdf.empty:
+                raise ValueError("ROI contains no valid geometries.")
+
+            atomic_geoms = list(_iter_atomic_geoms(gdf.geometry))
+            if not atomic_geoms:
+                raise ValueError("ROI contains no valid geometries.")
+
+            # Reproject atomic ROI components to match the raster's CRS if necessary
+            source_crs_polygons = []
+            roi_crs = gdf.crs if gdf.crs is not None else "EPSG:4326"
+            if dataset.crs is not None:
+                geom_series = gpd.GeoSeries(atomic_geoms, crs=roi_crs)
+                if geom_series.crs != dataset.crs:
+                    raster_crs_box = shapely_box(*dataset.bounds)
+                    densified_geoms = [
+                        g if g.geom_type == "Point" else _densify_for_reprojection(g)
+                        for g in atomic_geoms
+                    ]
+                    projected_series = gpd.GeoSeries(
+                        densified_geoms, crs=roi_crs
+                    ).to_crs(dataset.crs)
+                    resolved_geoms = []
+                    for orig_geom, proj_geom in zip(atomic_geoms, projected_series):
+                        if orig_geom.geom_type == "Point":
+                            if (
+                                proj_geom is not None
+                                and not proj_geom.is_empty
+                                and np.all(np.isfinite(proj_geom.bounds))
+                            ):
+                                resolved_geoms.append(proj_geom)
+                            continue
+
+                        proj_finite = (
+                            proj_geom is not None
+                            and not proj_geom.is_empty
+                            and np.all(np.isfinite(proj_geom.bounds))
+                        )
+                        if orig_geom.geom_type == "Polygon":
+                            # Evaluate membership directly in the ROI's native CRS
+                            # whenever reprojection hits a discontinuity (nonfinite
+                            # vertices, antimeridian wrap, invalid topology, or
+                            # cross-hemisphere wraparound), or on Shapely <2 without
+                            # segmentize.
+                            needs_source_eval = (
+                                not hasattr(shapely, "segmentize")
+                                or not proj_finite
+                                or not proj_geom.is_valid
+                            )
+                            wrap_params = _cylindrical_wrap_params(dataset.crs)
+                            if not needs_source_eval and wrap_params is not None:
+                                pminx, _, pmaxx, _ = proj_geom.bounds
+                                if pmaxx - pminx > wrap_params[1]:
+                                    needs_source_eval = True
+                            if not needs_source_eval:
+                                if not proj_geom.intersects(raster_crs_box):
+                                    continue
+                                overlap = proj_geom.intersection(raster_crs_box)
+                                if not overlap.is_empty:
+                                    overlap_back = (
+                                        gpd.GeoSeries([overlap], crs=dataset.crs)
+                                        .to_crs(roi_crs)
+                                        .iloc[0]
+                                    )
+                                    if (
+                                        overlap_back is None
+                                        or overlap_back.is_empty
+                                        or not np.all(np.isfinite(overlap_back.bounds))
+                                        or not orig_geom.intersects(
+                                            _repair_geom(overlap_back)
+                                        )
+                                    ):
+                                        needs_source_eval = True
+                            if needs_source_eval:
+                                source_crs_polygons.append(orig_geom)
+                            else:
+                                resolved_geoms.append(proj_geom)
+                            continue
+
+                        # Non-point, non-polygon geometries (e.g., LineString)
+                        if not proj_finite:
+                            raise ValueError(
+                                "ROI geometry could not be projected into the "
+                                "raster CRS."
+                            )
+                        proj_clean = _repair_geom(proj_geom)
+                        orig_dim = _geom_dim(orig_geom)
+                        wrap_params = _cylindrical_wrap_params(dataset.crs)
+                        for part in _iter_atomic_geoms([proj_clean]):
+                            if _geom_dim(part) != orig_dim:
+                                continue
+                            if wrap_params is not None and part.geom_type in (
+                                "LineString",
+                                "LinearRing",
+                            ):
+                                resolved_geoms.extend(
+                                    _split_antimeridian_line(
+                                        part, wrap_params[0], wrap_params[1]
+                                    )
+                                )
+                            else:
+                                resolved_geoms.append(part)
+
+                    if not resolved_geoms and not source_crs_polygons:
+                        raise ValueError("Input shapes do not overlap raster.")
+                    atomic_geoms = resolved_geoms
+                else:
+                    atomic_geoms = list(_iter_atomic_geoms(geom_series))
+                    if any(
+                        not np.all(np.isfinite(geom.bounds)) for geom in atomic_geoms
+                    ):
+                        raise ValueError(
+                            "ROI geometry could not be projected into the raster CRS."
+                        )
+
+            inv_transform = ~dataset.transform
+
+            point_geoms = [g for g in atomic_geoms if g.geom_type == "Point"]
+            non_point_geoms = [g for g in atomic_geoms if g.geom_type != "Point"]
+
+            raster_px_box = shapely_box(0.0, 0.0, dataset.width, dataset.height)
+            best_candidate = None
+            any_overlap = False
+            tile_size = 1024
+
+            for geom in non_point_geoms:
+                px_geom = _transform_geom_to_pixel(geom, inv_transform)
+                if not px_geom.intersects(raster_px_box):
+                    continue
+                any_overlap = True
+
+                min_c, min_r, max_c, max_r = px_geom.bounds
+                c_start = max(0, int(math.floor(min_c)))
+                r_start = max(0, int(math.floor(min_r)))
+                c_stop = min(dataset.width, int(math.floor(max_c)) + 1)
+                r_stop = min(dataset.height, int(math.floor(max_r)) + 1)
+
+                px_geom_prepared = prep(px_geom)
+                px_geom_mapping = px_geom.__geo_interface__
+
+                for r0 in range(r_start, r_stop, tile_size):
+                    win_h = min(tile_size, r_stop - r0)
+                    for c0 in range(c_start, c_stop, tile_size):
+                        win_w = min(tile_size, c_stop - c0)
+                        if not px_geom_prepared.intersects(
+                            shapely_box(c0 - 1, r0 - 1, c0 + win_w + 1, r0 + win_h + 1)
+                        ):
+                            continue
+                        geom_mask = geometry_mask(
+                            [px_geom_mapping],
+                            out_shape=(win_h, win_w),
+                            transform=Affine.translation(c0, r0),
+                            invert=False,
+                        )
+                        if np.all(geom_mask):
+                            continue
+                        win_band = dataset.read(
+                            band_idx,
+                            masked=True,
+                            window=Window(c0, r0, win_w, win_h),
+                        )
+                        combined_mask = (
+                            geom_mask
+                            if win_band.mask is np.ma.nomask
+                            else np.logical_or(geom_mask, win_band.mask)
+                        )
+                        try:
+                            local_idx, tile_val = _find_max_valid_index(
+                                np.asarray(win_band.data), combined_mask
+                            )
+                        except ValueError:
+                            continue
+                        global_idx = (r0 + local_idx[0], c0 + local_idx[1])
+                        if (
+                            best_candidate is None
+                            or tile_val > best_candidate[1]
+                            or (
+                                tile_val == best_candidate[1]
+                                and global_idx < best_candidate[0]
+                            )
+                        ):
+                            best_candidate = (global_idx, tile_val)
+
+            if source_crs_polygons:
+                to_roi = pyproj.Transformer.from_crs(
+                    dataset.crs, roi_crs, always_xy=True
+                )
+                tr = dataset.transform
+                prepared_polys = (
+                    None
+                    if hasattr(shapely, "contains_xy")
+                    else [prep(poly) for poly in source_crs_polygons]
+                )
+                for win in _iter_bounded_windows(dataset, band_idx, max_tile=tile_size):
+                    r0, c0 = int(win.row_off), int(win.col_off)
+                    win_h, win_w = int(win.height), int(win.width)
+                    cols_px = np.arange(c0, c0 + win_w, dtype=np.float64) + 0.5
+                    rows_px = np.arange(r0, r0 + win_h, dtype=np.float64) + 0.5
+                    gc, gr = np.meshgrid(cols_px, rows_px)
+                    xs = tr.a * gc + tr.b * gr + tr.c
+                    ys = tr.d * gc + tr.e * gr + tr.f
+                    rx, ry = to_roi.transform(xs, ys)
+                    finite = np.isfinite(rx) & np.isfinite(ry)
+                    if not np.any(finite):
+                        continue
+                    inside = np.zeros((win_h, win_w), dtype=bool)
+                    fx = rx[finite]
+                    fy = ry[finite]
+                    if hasattr(shapely, "contains_xy"):
+                        hit = np.zeros(fx.shape, dtype=bool)
+                        for poly in source_crs_polygons:
+                            hit |= shapely.contains_xy(poly, fx, fy)
+                        inside[finite] = hit
+                    else:
+                        inside[finite] = [
+                            any(p.contains(ShapelyPoint(px, py)) for p in prepared_polys)
+                            for px, py in zip(fx, fy)
+                        ]
+                    if not np.any(inside):
+                        continue
+                    any_overlap = True
+                    geom_mask = ~inside
+                    win_band = dataset.read(band_idx, masked=True, window=win)
+                    combined_mask = (
+                        geom_mask
+                        if win_band.mask is np.ma.nomask
+                        else np.logical_or(geom_mask, win_band.mask)
+                    )
+                    try:
+                        local_idx, tile_val = _find_max_valid_index(
+                            np.asarray(win_band.data), combined_mask
+                        )
+                    except ValueError:
+                        continue
+                    global_idx = (r0 + local_idx[0], c0 + local_idx[1])
+                    if (
+                        best_candidate is None
+                        or tile_val > best_candidate[1]
+                        or (
+                            tile_val == best_candidate[1]
+                            and global_idx < best_candidate[0]
+                        )
+                    ):
+                        best_candidate = (global_idx, tile_val)
+
+            if point_geoms:
+                pt_indices = set()
+                for pt in point_geoms:
+                    px_pt = _transform_geom_to_pixel(pt, inv_transform)
+                    r, c = int(math.floor(px_pt.y)), int(math.floor(px_pt.x))
+                    if 0 <= r < dataset.height and 0 <= c < dataset.width:
+                        pt_indices.add((r, c))
+                if pt_indices:
+                    any_overlap = True
+                    for r, c in sorted(pt_indices):
+                        px = dataset.read(
+                            band_idx, masked=True, window=Window(c, r, 1, 1)
+                        )
+                        if px.mask is not np.ma.nomask and bool(np.any(px.mask)):
+                            continue
+                        val = np.asarray(px.data)[0, 0]
+                        if np.issubdtype(val.dtype, np.inexact) and np.isnan(val):
+                            continue
+                        if (
+                            best_candidate is None
+                            or val > best_candidate[1]
+                            or (val == best_candidate[1] and (r, c) < best_candidate[0])
+                        ):
+                            best_candidate = ((r, c), val)
+
+            if not any_overlap:
+                raise ValueError("Input shapes do not overlap raster.")
+            if best_candidate is None:
+                raise ValueError("No valid pixels found in the raster.")
+            max_index, max_scalar = best_candidate
         else:
-            # Use the entire raster
-            band = dataset.read(band_idx)
-            transform_to_use = dataset.transform
+            # Stream native raster blocks to bound memory without repeated tile decodes
+            if dataset.height == 0 or dataset.width == 0:
+                raise ValueError("No valid pixels found in the raster.")
+            best_candidate = None
+            for _, block_win in dataset.block_windows(band_idx):
+                window_band = dataset.read(band_idx, masked=True, window=block_win)
+                try:
+                    local_idx, win_val = _find_max_valid_index(
+                        np.asarray(window_band.data), window_band.mask
+                    )
+                except ValueError:
+                    continue
+                global_idx = (
+                    int(block_win.row_off) + local_idx[0],
+                    int(block_win.col_off) + local_idx[1],
+                )
+                if (
+                    best_candidate is None
+                    or win_val > best_candidate[1]
+                    or (
+                        win_val == best_candidate[1]
+                        and global_idx < best_candidate[0]
+                    )
+                ):
+                    best_candidate = (global_idx, win_val)
+            if best_candidate is None:
+                raise ValueError("No valid pixels found in the raster.")
+            max_index, max_scalar = best_candidate
 
-        # Find the maximum value and its index
-        max_value = band.max()
-        max_index = np.unravel_index(band.argmax(), band.shape)
+        max_value = max_scalar.item() if hasattr(max_scalar, "item") else max_scalar
 
-        # Convert pixel coordinates to the raster's CRS coordinates
-        original_coords = transform_to_use * (max_index[1], max_index[0])
+        # Convert pixel coordinates (pixel center) to the raster's CRS coordinates
+        original_coords = rasterio.transform.xy(
+            dataset.transform, max_index[0], max_index[1], offset="center"
+        )
 
-        # Transform coordinates to the desired CRS
+        # Transform coordinates to the desired CRS when both CRSs are known
         src_crs = dataset.crs
-        x, y = transform(src_crs, dst_crs, [original_coords[0]], [original_coords[1]])
+        if src_crs is not None and dst_crs is not None:
+            x, y = transform(
+                src_crs, dst_crs, [original_coords[0]], [original_coords[1]]
+            )
+            coord_x, coord_y = x[0], y[0]
+            out_crs = dst_crs
+        else:
+            coord_x, coord_y = original_coords[0], original_coords[1]
+            out_crs = src_crs
 
         if return_gdf:
-            x_coords = [x[0]]
-            y_coords = [y[0]]
-            # Create a DataFrame
-            df = pd.DataFrame({"x": x_coords, "y": y_coords})
-
-            # Convert the DataFrame to a GeoDataFrame
+            df = pd.DataFrame(
+                {"x": [coord_x], "y": [coord_y], "max_value": [max_value]}
+            )
             gdf = gpd.GeoDataFrame(
-                df, geometry=gpd.points_from_xy(df.x, df.y), crs=dst_crs
+                df, geometry=gpd.points_from_xy(df.x, df.y), crs=out_crs
             )
 
             if output:
-                gdf.to_file(output, **kwargs)
+                effective_driver = kwargs.get("driver")
+                if effective_driver is None:
+                    path_like = None
+                    if isinstance(output, (str, os.PathLike)):
+                        path_like = os.fspath(output)
+                    elif isinstance(getattr(output, "name", None), (str, os.PathLike)):
+                        path_like = os.fspath(output.name)
+                    if path_like is not None:
+                        try:
+                            from geopandas.io.file import _detect_driver
 
+                            effective_driver = _detect_driver(path_like)
+                        except Exception:
+                            ext = os.path.splitext(path_like)[1].lower()
+                            if ext in (".geojson", ".json"):
+                                effective_driver = "GeoJSON"
+                            elif ext in (".geojsonl", ".geojsons"):
+                                effective_driver = "GeoJSONSeq"
+                            elif ext == ".gpkg":
+                                effective_driver = "GPKG"
+                            else:
+                                effective_driver = "ESRI Shapefile"
+
+                driver_norm = (
+                    effective_driver.lower()
+                    if isinstance(effective_driver, str)
+                    else ""
+                )
+                is_geojson_out = driver_norm in ("geojson", "geojsonseq")
+                if out_crs is None and is_geojson_out:
+                    raise ValueError(
+                        "Cannot export coordinates from a raster without a CRS "
+                        "to GeoJSON because GeoJSON assumes WGS84 (EPSG:4326)."
+                    )
+
+                export_gdf = gdf
+                if is_geojson_out and export_gdf.crs is not None:
+                    wgs84 = rasterio.crs.CRS.from_epsg(4326)
+                    if export_gdf.crs != wgs84:
+                        export_gdf = export_gdf.to_crs("EPSG:4326")
+                        pt_out = export_gdf.geometry.iloc[0]
+                        if (
+                            pt_out is None
+                            or pt_out.is_empty
+                            or not (math.isfinite(pt_out.x) and math.isfinite(pt_out.y))
+                        ):
+                            raise ValueError(
+                                "Maximum pixel coordinates cannot be transformed "
+                                "to WGS84 (EPSG:4326) for GeoJSON export."
+                            )
+                        export_gdf["x"] = export_gdf.geometry.x
+                        export_gdf["y"] = export_gdf.geometry.y
+
+                is_shp_out = driver_norm == "esri shapefile"
+                needs_str_fallback = (
+                    isinstance(max_value, complex)
+                    or (isinstance(max_value, float) and not np.isfinite(max_value))
+                    or (
+                        isinstance(max_value, int)
+                        and (
+                            not (-(2**63) <= max_value <= 2**63 - 1)
+                            or (is_shp_out and abs(max_value) > 2**53)
+                        )
+                    )
+                    or (
+                        is_shp_out
+                        and isinstance(max_value, float)
+                        and max_value != 0.0
+                        and (
+                            abs(max_value) >= 1e15
+                            or abs(max_value - round(max_value, 15))
+                            > 1e-6 * abs(max_value)
+                        )
+                    )
+                )
+                if needs_str_fallback:
+                    if export_gdf is gdf:
+                        export_gdf = gdf.copy()
+                    export_gdf["max_value"] = [str(max_value)]
+                export_gdf.to_file(output, **kwargs)
+
+            return gdf
         else:
-            return {"max_value": max_value, "coordinates": (x[0], y[0]), "crs": dst_crs}
+            return {
+                "max_value": max_value,
+                "coordinates": (coord_x, coord_y),
+                "crs": out_crs,
+            }
 
 
 def point_to_gdf(x, y, point_crs="EPSG:4326", to_crs="EPSG:4326", **kwargs: Any):
