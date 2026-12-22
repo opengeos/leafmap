@@ -2393,7 +2393,10 @@ class Map(MapWidget):
             "fill-color": fill_match,
             "fill-outline-color": "rgba(0,0,0,0.25)",
         }
-        self.add_vector(data, layer_type="fill", paint=paint, name=name, **kwargs)
+        # The default colors are fill properties, so only apply them to fill layers.
+        if kwargs.setdefault("layer_type", "fill") == "fill":
+            kwargs.setdefault("paint", paint)
+        self.add_vector(data, name=name, **kwargs)
 
     def add_ee_layer(
         self,

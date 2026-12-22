@@ -289,6 +289,49 @@ class TestMapLibreFixes(unittest.TestCase):
         )
         self.assertIsInstance(m.source_names, (list, set))
 
+    def _nwi_gdf(self):
+        return gpd.GeoDataFrame(
+            {"WETLAND_TYPE": ["Lake", "Riverine"]},
+            geometry=[
+                Polygon([(0, 0), (1, 0), (1, 1), (0, 1)]),
+                Polygon([(2, 0), (3, 0), (3, 1), (2, 1)]),
+            ],
+            crs="EPSG:4326",
+        )
+
+    def test_add_nwi_default_paint_and_layer_type(self):
+        """add_nwi uses the default fill paint and layer type."""
+        m = self.maplibregl.Map(style=EMPTY_STYLE)
+        m.add_nwi(self._nwi_gdf())
+        info = m.layer_dict["NWI Wetlands"]
+        self.assertEqual(info["layer"].type, "fill")
+        self.assertIn("fill-color", info["layer"].paint)
+        self.assertIn("Lake", info["layer"].paint["fill-color"])
+
+    def test_add_nwi_paint_kwarg_overrides_default(self):
+        """A paint passed via **kwargs must not clash with the default paint."""
+        m = self.maplibregl.Map(style=EMPTY_STYLE)
+        m.add_nwi(self._nwi_gdf(), paint={"fill-color": "red"})
+        info = m.layer_dict["NWI Wetlands"]
+        self.assertEqual(info["layer"].type, "fill")
+        self.assertEqual(info["layer"].paint, {"fill-color": "red"})
+
+    def test_add_nwi_layer_type_kwarg_overrides_default(self):
+        """A layer_type passed via **kwargs must not clash with the default."""
+        m = self.maplibregl.Map(style=EMPTY_STYLE)
+        m.add_nwi(self._nwi_gdf(), layer_type="line", paint={"line-color": "blue"})
+        info = m.layer_dict["NWI Wetlands"]
+        self.assertEqual(info["layer"].type, "line")
+        self.assertEqual(info["layer"].paint, {"line-color": "blue"})
+
+    def test_add_nwi_non_fill_layer_type_without_paint(self):
+        """The default fill paint is not applied to a non-fill layer."""
+        m = self.maplibregl.Map(style=EMPTY_STYLE)
+        m.add_nwi(self._nwi_gdf(), layer_type="line")
+        layer = m.layer_dict["NWI Wetlands"]["layer"]
+        self.assertEqual(layer.type, "line")
+        self.assertNotIn("fill-color", layer.paint or {})
+
     def test_message_queue_env_false(self):
         """USE_MESSAGE_QUEUE=False must not enable the message queue."""
         from unittest import mock
