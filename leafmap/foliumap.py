@@ -4758,7 +4758,7 @@ def st_save_bounds(st_component: Map):
     """Saves the map bounds to the session state.
 
     Args:
-        map (folium.folium.Map): The map to save the bounds from.
+        st_component (dict): The st_folium output holding the map bounds.
     """
     try:
         import streamlit as st

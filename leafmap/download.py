@@ -921,8 +921,6 @@ def pc_stac_download(
             Defaults to 4.
         skip_existing (bool, optional): Skip download if the file already exists.
             Defaults to True.
-        sign_urls (bool, optional): Whether to sign URLs for authenticated access.
-            Defaults to True.
 
     Returns:
         dict: Dictionary mapping STAC item IDs to dictionaries of their downloaded
