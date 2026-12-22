@@ -4754,7 +4754,7 @@ def st_map_center(lat: float, lon: float):
         raise Exception("Streamlit is not installed.")
 
 
-def st_save_bounds(st_component: Map):
+def st_save_bounds(st_component: Optional[Dict]):
     """Saves the map bounds to the session state.
 
     Args:
