@@ -332,6 +332,15 @@ class TestMapLibreFixes(unittest.TestCase):
         self.assertEqual(layer.type, "line")
         self.assertNotIn("fill-color", layer.paint or {})
 
+    def test_add_nwi_layer_type_none_uses_default_fill_and_paint(self):
+        """An explicit layer_type=None still gets the default fill and wetland paint."""
+        m = self.maplibregl.Map(style=EMPTY_STYLE)
+        m.add_nwi(self._nwi_gdf(), layer_type=None)
+        info = m.layer_dict["NWI Wetlands"]
+        self.assertEqual(info["layer"].type, "fill")
+        self.assertIn("fill-color", info["layer"].paint)
+        self.assertIn("Lake", info["layer"].paint["fill-color"])
+
     def test_message_queue_env_false(self):
         """USE_MESSAGE_QUEUE=False must not enable the message queue."""
         from unittest import mock
