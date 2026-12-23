@@ -1059,10 +1059,14 @@ def csv_to_gdf(
 
     if geometry is None:
         out_geojson = os.path.join(out_dir, random_string() + ".geojson")
-        csv_to_geojson(in_csv, out_geojson, latitude, longitude, encoding=encoding)
-
-        gdf = gpd.read_file(out_geojson)
-        os.remove(out_geojson)
+        df = pd.read_csv(github_raw_url(in_csv), encoding=encoding)
+        try:
+            # GeoPandas expects UTF-8, whatever the encoding of the CSV.
+            df_to_geojson(df, out_geojson, latitude, longitude, encoding="utf-8")
+            gdf = gpd.read_file(out_geojson)
+        finally:
+            if os.path.exists(out_geojson):
+                os.remove(out_geojson)
         # GeoJSON is always read back as EPSG:4326, but the coordinates are the
         # raw column values, so label them with the requested CRS.
         if crs is not None:
