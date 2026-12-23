@@ -1014,7 +1014,7 @@ def csv_to_geojson(
     if out_geojson is not None:
         out_geojson = check_file_path(out_geojson)
 
-    df = pd.read_csv(in_csv)
+    df = pd.read_csv(in_csv, encoding=encoding)
     geojson = df_to_geojson(
         df, latitude=latitude, longitude=longitude, encoding=encoding
     )

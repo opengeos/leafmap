@@ -52,6 +52,16 @@ class TestCommon(unittest.TestCase):
     def test_csv_to_geojson(self):
         self.assertIsInstance(csv_to_geojson(self.in_csv), dict)
 
+    def test_csv_to_geojson_encoding(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            in_csv = os.path.join(tmp_dir, "points.csv")
+            with open(in_csv, "w", encoding="latin-1") as f:
+                f.write("name,latitude,longitude\nMálaga,36.72,-4.42\n")
+            geojson = csv_to_geojson(in_csv, encoding="latin-1")
+            gdf = csv_to_gdf(in_csv, encoding="latin-1")
+        self.assertEqual(geojson["features"][0]["properties"]["name"], "Málaga")
+        self.assertEqual(gdf["name"][0], "Málaga")
+
     def test_csv_to_df(self):
         self.assertIsInstance(csv_to_df(self.in_csv), pandas.DataFrame)
 
