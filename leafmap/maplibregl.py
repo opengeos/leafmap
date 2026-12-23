@@ -1717,10 +1717,35 @@ class Map(MapWidget):
         if fit_bounds and bounds is not None:
             self.fit_bounds(bounds, fit_bounds_options)
 
-        if isinstance(paint, dict) and f"{layer_type}-opacity" in paint:
-            self.set_opacity(name, paint[f"{layer_type}-opacity"])
+        if layer_type == "symbol":
+            opacity_props = ["icon-opacity", "text-opacity"]
+        else:
+            opacity_props = [f"{layer_type}-opacity"]
+        paint_opacities = (
+            {p: paint[p] for p in opacity_props if p in paint}
+            if isinstance(paint, dict)
+            else {}
+        )
+        if paint_opacities:
+            # add_layer reset the rendered opacity to 1.0, so send each paint
+            # value again. The base method leaves layer_dict alone.
+            for prop, value in paint_opacities.items():
+                super().set_paint_property(name, prop, value)
+            # Only plain numbers can drive the layer manager slider;
+            # expressions fall back to 1.0. When a symbol layer sets both
+            # numbers, the slider shows icon-opacity.
+            numeric = [
+                v
+                for v in paint_opacities.values()
+                if isinstance(v, (int, float)) and not isinstance(v, bool)
+            ]
+            self.layer_dict[name]["opacity"] = numeric[0] if numeric else 1.0
         else:
             self.set_opacity(name, 1.0)
+
+        # add_layer refreshed the layer manager before the opacity was stored.
+        if self.layer_manager is not None:
+            self.layer_manager.refresh()
 
     def add_vector(
         self,

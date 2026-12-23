@@ -352,6 +352,104 @@ class TestMapLibreFixes(unittest.TestCase):
             m = self.maplibregl.Map(style=EMPTY_STYLE)
             self.assertTrue(m._use_message_queue)
 
+    def _point_gdf(self):
+        return gpd.GeoDataFrame(
+            {"x": [1, 2]},
+            geometry=[Point(0, 0), Point(1, 1)],
+            crs="EPSG:4326",
+        )
+
+    def test_add_geojson_symbol_paint_opacity_preserved(self):
+        """Symbol text-opacity/icon-opacity in paint is not reset to 1.0."""
+        m = self.maplibregl.Map(style=EMPTY_STYLE)
+        m.add_vector(
+            self._point_gdf(),
+            layer_type="symbol",
+            paint={"text-opacity": 0.2},
+            name="pts",
+        )
+        paint = m.layer_dict["pts"]["layer"].paint
+        self.assertEqual(paint["text-opacity"], 0.2)
+        self.assertNotIn("icon-opacity", paint)
+        self.assertEqual(m.layer_dict["pts"]["opacity"], 0.2)
+
+    def _rendered_paint(self, m, name):
+        """Replay the queued map calls to get the paint the browser ends up with.
+
+        Args:
+            m (Map): The map whose queued calls are replayed.
+            name (str): The id of the layer to follow.
+
+        Returns:
+            dict: The final paint properties of the layer.
+        """
+        paint = {}
+        for method, args in m.calls:
+            if method == "addLayer" and args[0]["id"] == name:
+                paint = dict(args[0].get("paint") or {})
+            elif method == "setPaintProperty" and args[0] == name:
+                paint[args[1]] = args[2]
+        return paint
+
+    def test_add_geojson_paint_opacity_rendered(self):
+        """The browser keeps the paint opacity after add_layer resets it."""
+        cases = [
+            ("circle", {"circle-opacity": 0.3}),
+            ("circle", {"circle-opacity": ["get", "x"]}),
+            ("heatmap", {"heatmap-opacity": 0.3}),
+            ("symbol", {"icon-opacity": 0.6, "text-opacity": 0.2}),
+            ("symbol", {"icon-opacity": ["get", "x"], "text-opacity": 0.2}),
+        ]
+        for layer_type, paint in cases:
+            with self.subTest(layer_type=layer_type, paint=paint):
+                m = self.maplibregl.Map(style=EMPTY_STYLE, use_message_queue=False)
+                m.add_vector(
+                    self._point_gdf(), layer_type=layer_type, paint=paint, name="v"
+                )
+                rendered = self._rendered_paint(m, "v")
+                for prop, value in paint.items():
+                    self.assertEqual(rendered[prop], value)
+
+        m = self.maplibregl.Map(style=EMPTY_STYLE, use_message_queue=False)
+        m.add_vector(
+            self._point_gdf(),
+            layer_type="circle",
+            paint={"circle-color": "#ff0000"},
+            name="v",
+        )
+        self.assertEqual(self._rendered_paint(m, "v")["circle-opacity"], 1.0)
+
+    def test_add_geojson_opacity_expression_layer_interact(self):
+        """An opacity expression must not break the layer widget slider."""
+        m = self.maplibregl.Map(style=EMPTY_STYLE)
+        expr = ["get", "x"]
+        m.add_vector(
+            self._point_gdf(),
+            layer_type="circle",
+            paint={"circle-opacity": expr},
+            name="v",
+        )
+        self.assertEqual(m.layer_dict["v"]["layer"].paint["circle-opacity"], expr)
+        self.assertEqual(m.layer_dict["v"]["opacity"], 1.0)
+        m.layer_interact("v")
+
+    def test_add_geojson_layer_manager_shows_paint_opacity(self):
+        """The layer manager is refreshed after the paint opacity is stored."""
+        m = self.maplibregl.Map(style=EMPTY_STYLE)
+        refreshed = []
+        m.layer_manager = type(
+            "LM",
+            (),
+            {"refresh": lambda self_: refreshed.append(m.layer_dict["v"]["opacity"])},
+        )()
+        m.add_vector(
+            self._point_gdf(),
+            layer_type="circle",
+            paint={"circle-opacity": 0.3},
+            name="v",
+        )
+        self.assertEqual(refreshed[-1], 0.3)
+
 
 if __name__ == "__main__":
     unittest.main()
