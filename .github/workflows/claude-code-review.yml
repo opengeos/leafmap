@@ -291,6 +291,12 @@ jobs:
           # and posts comments with the minimal-scope GITHUB_TOKEN, never runs the
           # PR's code, and restricts tools via claude_args below.
           allowed_non_write_users: "*"
+          # The action skips pull requests from forks by default, and the step still
+          # succeeds, so the job goes green without a review. This is needed in
+          # addition to `allowed_non_write_users`. Safe for the same reasons as
+          # above: Claude only gets read/search tools and inline comments, has no
+          # Bash, and nothing in this job executes the checkout.
+          allow_fork_prs: "true"
           prompt: |
             Perform a thorough code review of pull request ${{ github.repository }}/pull/${{ steps.pr.outputs.number }}.
 
