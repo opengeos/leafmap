@@ -1732,7 +1732,8 @@ class Map(MapWidget):
             for prop, value in paint_opacities.items():
                 super().set_paint_property(name, prop, value)
             # Only plain numbers can drive the layer manager slider;
-            # expressions fall back to 1.0.
+            # expressions fall back to 1.0. When a symbol layer sets both
+            # numbers, the slider shows icon-opacity.
             numeric = [
                 v
                 for v in paint_opacities.values()

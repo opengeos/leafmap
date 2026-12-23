@@ -402,13 +402,22 @@ class TestMapLibreFixes(unittest.TestCase):
         ]
         for layer_type, paint in cases:
             with self.subTest(layer_type=layer_type, paint=paint):
-                m = self.maplibregl.Map(style=EMPTY_STYLE)
+                m = self.maplibregl.Map(style=EMPTY_STYLE, use_message_queue=False)
                 m.add_vector(
                     self._point_gdf(), layer_type=layer_type, paint=paint, name="v"
                 )
                 rendered = self._rendered_paint(m, "v")
                 for prop, value in paint.items():
                     self.assertEqual(rendered[prop], value)
+
+        m = self.maplibregl.Map(style=EMPTY_STYLE, use_message_queue=False)
+        m.add_vector(
+            self._point_gdf(),
+            layer_type="circle",
+            paint={"circle-color": "#ff0000"},
+            name="v",
+        )
+        self.assertEqual(self._rendered_paint(m, "v")["circle-opacity"], 1.0)
 
     def test_add_geojson_opacity_expression_layer_interact(self):
         """An opacity expression must not break the layer widget slider."""
