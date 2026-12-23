@@ -6195,9 +6195,16 @@ def classify(
     if "k" not in classification_kwds:
         classification_kwds["k"] = k
 
-    binning = mapclassify.classify(
-        np.asarray(values[~nan_idx]), scheme, **classification_kwds
-    )
+    if init_column is not None:
+        # Each category code is its own class; a statistical scheme could merge
+        # codes when the values are unevenly distributed.
+        binning = mapclassify.UserDefined(
+            np.asarray(values[~nan_idx]), bins=list(range(k))
+        )
+    else:
+        binning = mapclassify.classify(
+            np.asarray(values[~nan_idx]), scheme, **classification_kwds
+        )
     df["category"] = np.nan
     df.loc[~nan_idx, "category"] = binning.yb
     df["color"] = None

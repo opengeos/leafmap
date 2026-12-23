@@ -71,6 +71,18 @@ class TestCommonFixes(unittest.TestCase):
         self.assertEqual(set(legend), {"a", "b"})
         self.assertTrue(pd.isna(result["category"].iloc[1]))
 
+    def test_classify_unbalanced_string_column(self):
+        """Each category keeps its own class and legend color."""
+        values = ["forest"] * 10 + ["urban"] * 2 + ["water"]
+        gdf = gpd.GeoDataFrame(
+            {"landcover": values},
+            geometry=[Point(i, i) for i in range(len(values))],
+            crs="EPSG:4326",
+        )
+        result, legend = common.classify(gdf, "landcover")
+        self.assertEqual(result["category"].tolist(), [1] * 10 + [2] * 2 + [3])
+        self.assertEqual(result["color"].tolist(), [legend[v] for v in values])
+
     def test_construct_bbox_returns_gdf(self):
         """construct_bbox must import geopandas itself."""
         gdf = common.construct_bbox(0, 0, 1, 1, return_gdf=True)
