@@ -55,6 +55,22 @@ class TestCommonFixes(unittest.TestCase):
         full = common.geojson_to_df(data, drop_geometry=False)
         self.assertEqual(full.loc[0, "geometry.coordinates"], [77, 28])
 
+    def test_geojson_to_df_removes_only_leading_properties_prefix(self):
+        key = "geometry_source.properties.name"
+        data = {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "properties": {key: "survey", "geometry_source.name": "map"},
+                    "geometry": None,
+                }
+            ],
+        }
+        df = common.geojson_to_df(data)
+        self.assertEqual(df.loc[0, key], "survey")
+        self.assertEqual(df.loc[0, "geometry_source.name"], "map")
+
     def test_geom_type_on_filtered_gdf(self):
         """Geometry type lookup must not depend on index label 0."""
         gdf = gpd.GeoDataFrame(
