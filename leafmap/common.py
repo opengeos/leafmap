@@ -18345,7 +18345,8 @@ def get_max_pixel_coords(
             (FeatureCollection, Feature, or geometry), GeoDataFrame, or
             GeoSeries (default is None).
         dst_crs (str | None): Desired output coordinate system in EPSG format
-            (e.g., "EPSG:4326"). If None, keeps the raster's CRS.
+            (e.g., "EPSG:4326"). If None, keeps the raster's CRS, and the
+            returned "crs" is a rasterio CRS object (or None if undefined).
         output (str | PathLike, optional): Path to save the output GeoDataFrame
             (default is None).
         return_gdf (bool): Whether to return a GeoDataFrame (default is True).
@@ -18446,7 +18447,12 @@ def get_max_pixel_coords(
             band_mask = np.logical_or(band_mask, np.isnan(band_data))
 
         if band_data.size == 0 or np.all(band_mask):
-            raise ValueError("No valid pixels found in the raster.")
+            raise ValueError(
+                "No valid pixels found in the raster."
+                if roi is None
+                else "No valid pixels found in the ROI. It may cover only nodata "
+                "pixels, or be too small to contain a pixel center."
+            )
 
         max_scalar = np.ma.array(band_data, mask=band_mask, copy=False).max()
         max_index = np.unravel_index(

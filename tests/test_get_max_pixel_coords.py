@@ -200,3 +200,7 @@ def test_band_idx_and_invalid_roi_validation(tmp_path):
         get_max_pixel_coords(tif, roi={"type": "FeatureCollection", "features": []})
     with pytest.raises(ValueError, match="Invalid GeoJSON ROI"):
         get_max_pixel_coords(tif, roi={})
+
+    # An ROI that falls between pixel centers selects no pixels.
+    with pytest.raises(ValueError, match="No valid pixels found in the ROI"):
+        get_max_pixel_coords(tif, roi=mapping(box(0.1, 3.7, 0.2, 3.8)))
