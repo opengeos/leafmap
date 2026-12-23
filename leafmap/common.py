@@ -14494,7 +14494,7 @@ def pmtiles_style(
 def raster_to_vector(
     source, output, simplify_tolerance=None, dst_crs=None, open_args={}, **kwargs
 ):
-    """Vectorize a raster dataset.
+    """Vectorize valid, nonzero pixels in the first raster band.
 
     Args:
         source (str): The path to the tiff file.
@@ -14508,9 +14508,9 @@ def raster_to_vector(
     from rasterio import features
 
     with rasterio.open(source, **open_args) as src:
-        band = src.read()
-
-        mask = band != 0
+        crs = src.crs
+        band = src.read(1)
+        mask = (band != 0) & (src.read_masks(1) != 0)
         shapes = features.shapes(band, mask=mask, transform=src.transform)
 
     fc = [
@@ -14521,9 +14521,9 @@ def raster_to_vector(
         for i in fc:
             i["geometry"] = i["geometry"].simplify(tolerance=simplify_tolerance)
 
-    gdf = gpd.GeoDataFrame.from_features(fc)
-    if src.crs is not None:
-        gdf.set_crs(crs=src.crs, inplace=True)
+    # Keep a geometry column even when every pixel is masked.
+    columns = ["geometry", "value"]
+    gdf = gpd.GeoDataFrame.from_features(fc, columns=columns, crs=crs)
 
     if dst_crs is not None:
         gdf = gdf.to_crs(dst_crs)
