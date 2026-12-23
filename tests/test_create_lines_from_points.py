@@ -1,0 +1,45 @@
+"""Tests for create_lines_from_points."""
+
+import geopandas as gpd
+import pytest
+from shapely.geometry import Point
+
+from leafmap.common import create_lines_from_points
+
+
+def _points(ids, coords, crs="EPSG:4326"):
+    geometry = [Point(xy) for xy in coords]
+    return gpd.GeoDataFrame({"id": ids}, geometry=geometry, crs=crs)
+
+
+def test_geodataframes_pair_by_id_column_not_row_index():
+    src = _points([1, 2], [(0, 0), (10, 0)])
+    dst = _points([2, 1], [(11, 0), (1, 0)])
+
+    lines = create_lines_from_points(src, dst, return_gdf=True)
+
+    ends = {row["id"]: row.geometry.coords[-1] for _, row in lines.iterrows()}
+    assert ends == {1: (1, 0), 2: (11, 0)}
+    # One degree of longitude on the equator of the WGS84 ellipsoid
+    assert list(lines["distance"]) == pytest.approx([111319.49, 111319.49])
+
+
+def test_distance_is_geodesic_away_from_the_equator():
+    src = _points([1], [(0, 60)])
+    dst = _points([1], [(1, 60)])
+
+    lines = create_lines_from_points(src, dst, return_gdf=True)
+
+    # One degree of longitude at 60 degrees on WGS84 is about 55.8 km
+    assert lines["distance"].iloc[0] == pytest.approx(55799.47, abs=0.01)
+
+
+def test_projected_input_gives_longitude_latitude_lines():
+    src = _points([1], [(10, 60)]).to_crs("EPSG:32632")
+    dst = _points([1], [(11, 60)]).to_crs("EPSG:32632")
+
+    lines = create_lines_from_points(src, dst, return_gdf=True)
+
+    coords = [v for xy in lines.geometry.iloc[0].coords for v in xy]
+    assert coords == pytest.approx([10, 60, 11, 60])
+    assert lines["distance"].iloc[0] == pytest.approx(55799.47, abs=0.01)
