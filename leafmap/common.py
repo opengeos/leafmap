@@ -18334,91 +18334,169 @@ def get_max_pixel_coords(
     **kwargs: Any,
 ):
     """
-    Find the geographic coordinates of the maximum pixel value in a GeoTIFF.
+    Find the pixel-center geographic coordinates of the maximum valid pixel
+    value in a GeoTIFF.
+
+    Note:
+        Coordinates are reported at the center of the maximum pixel (rather
+        than its upper-left corner). Nodata and NaN pixels are ignored.
 
     Args:
-        geotiff_path (str): Path to the GeoTIFF file.
-        band_idx (int): Band index to use (default is 1).
-        roi (str): Path to a vector dataset containing the region of interest (default is None).
-        dst_crs (str): Desired output coordinate system in EPSG format (e.g., "EPSG:4326").
-        output (str): Path to save the output GeoDataFrame (default is None).
+        geotiff_path (str | PathLike): Path to the GeoTIFF file.
+        band_idx (int): 1-based band index to use (default is 1).
+        roi (str | PathLike | dict | gpd.GeoDataFrame | gpd.GeoSeries, optional):
+            Region of interest as a vector file path, GeoJSON dictionary
+            (FeatureCollection, Feature, or geometry), GeoDataFrame, or
+            GeoSeries (default is None).
+        dst_crs (str | None): Desired output coordinate system in EPSG format
+            (e.g., "EPSG:4326"). If None, keeps the raster's CRS, and the
+            returned "crs" is a rasterio CRS object (or None if undefined).
+        output (str | PathLike, optional): Path to save the output GeoDataFrame
+            (default is None).
         return_gdf (bool): Whether to return a GeoDataFrame (default is True).
 
     Returns:
-        Maximum pixel value and its geographic coordinates in the specified CRS.
+        gpd.GeoDataFrame or dict: Maximum pixel value and its pixel-center
+            coordinates in the specified CRS.
     """
     import geopandas as gpd
     import numpy as np
     import rasterio
-    from rasterio.mask import mask
-    from rasterio.warp import transform, transform_geom
+    from rasterio.mask import raster_geometry_mask
+    from rasterio.warp import transform
+    from shapely.geometry import shape
 
     with rasterio.open(geotiff_path) as dataset:
-        # If ROI is provided, handle potential CRS differences
-        if roi:
-            if isinstance(roi, str):
+        if (
+            isinstance(band_idx, bool)
+            or not isinstance(band_idx, (int, np.integer))
+            or not 1 <= int(band_idx) <= dataset.count
+        ):
+            raise IndexError(
+                f"band_idx {band_idx} is out of range for raster with "
+                f"{dataset.count} band(s)."
+            )
+        band_idx = int(band_idx)
+
+        if roi is not None:
+            if isinstance(roi, (str, os.PathLike)):
                 gdf = gpd.read_file(roi)
             elif isinstance(roi, gpd.GeoDataFrame):
                 gdf = roi
+            elif isinstance(roi, gpd.GeoSeries):
+                gdf = gpd.GeoDataFrame(geometry=roi, crs=roi.crs)
             elif isinstance(roi, dict):
-                gdf = gpd.GeoDataFrame.from_features([roi])
+                roi_crs = roi.get("crs")
+                if isinstance(roi_crs, dict):
+                    roi_crs = roi_crs.get("properties", {}).get("name")
+                if roi.get("type") == "FeatureCollection":
+                    raw_geoms = [
+                        feat.get("geometry")
+                        for feat in roi.get("features", [])
+                        if isinstance(feat, dict) and feat.get("geometry") is not None
+                    ]
+                elif roi.get("type") == "Feature":
+                    raw_geoms = (
+                        [roi["geometry"]] if roi.get("geometry") is not None else []
+                    )
+                elif "type" in roi and ("coordinates" in roi or "geometries" in roi):
+                    raw_geoms = [roi]
+                else:
+                    raise ValueError(
+                        "Invalid GeoJSON ROI dictionary. Expected a "
+                        "FeatureCollection, Feature, or geometry dict."
+                    )
+                gdf = gpd.GeoDataFrame(
+                    geometry=[shape(g) for g in raw_geoms],
+                    crs=roi_crs or "EPSG:4326",
+                )
             else:
                 raise ValueError(
-                    "Invalid ROI input. Must be a file path or a GeoDataFrame."
-                )
-            roi_geojson = gdf.__geo_interface__
-
-            # Reproject ROI to match the raster's CRS if necessary
-            roi_crs = gdf.crs
-            if roi_crs is None:
-                roi_crs = "EPSG:4326"
-            if roi_crs != dataset.crs.to_string():
-                roi_geojson["features"][0]["geometry"] = transform_geom(
-                    roi_crs,
-                    dataset.crs.to_string(),
-                    roi_geojson["features"][0]["geometry"],
+                    "Invalid ROI input. Must be a file path, GeoJSON dict, "
+                    "GeoDataFrame, or GeoSeries."
                 )
 
-            # Mask the raster using the transformed ROI geometry
-            clipped_band, clipped_transform = mask(
-                dataset, [roi_geojson["features"][0]["geometry"]], crop=True
+            if gdf.empty:
+                raise ValueError("ROI contains no valid geometries.")
+
+            if dataset.crs is None:
+                if gdf.crs is not None:
+                    raise ValueError(
+                        "Cannot align a georeferenced ROI with a raster that has no CRS."
+                    )
+            else:
+                if gdf.crs is None:
+                    gdf = gdf.set_crs("EPSG:4326")
+                if gdf.crs != dataset.crs:
+                    gdf = gdf.to_crs(dataset.crs)
+
+            geometries = [
+                geom for geom in gdf.geometry if geom is not None and not geom.is_empty
+            ]
+            if not geometries:
+                raise ValueError("ROI contains no valid geometries.")
+
+            # Pad the crop so that points and lines lying exactly on a pixel edge
+            # do not produce an empty window.
+            geom_mask, transform_to_use, window = raster_geometry_mask(
+                dataset, geometries, crop=True, pad=True
             )
-            band = clipped_band[
-                band_idx - 1
-            ]  # Mask returns a 3D array (bands, rows, cols), so select the first band
-            transform_to_use = clipped_transform
+            band = dataset.read(band_idx, window=window, masked=True)
+            band_mask = np.logical_or(np.ma.getmaskarray(band), geom_mask)
         else:
-            # Use the entire raster
-            band = dataset.read(band_idx)
+            band = dataset.read(band_idx, masked=True)
             transform_to_use = dataset.transform
+            band_mask = np.ma.getmaskarray(band)
 
-        # Find the maximum value and its index
-        max_value = band.max()
-        max_index = np.unravel_index(band.argmax(), band.shape)
+        band_data = np.asarray(band.data)
+        if np.issubdtype(band_data.dtype, np.inexact):
+            band_mask = np.logical_or(band_mask, np.isnan(band_data))
 
-        # Convert pixel coordinates to the raster's CRS coordinates
-        original_coords = transform_to_use * (max_index[1], max_index[0])
+        if band_data.size == 0 or np.all(band_mask):
+            raise ValueError(
+                "No valid pixels found in the raster."
+                if roi is None
+                else "No valid pixels found in the ROI. It may cover only nodata "
+                "pixels, or be too small to contain a pixel center."
+            )
 
-        # Transform coordinates to the desired CRS
+        max_scalar = np.ma.array(band_data, mask=band_mask, copy=False).max()
+        max_index = np.unravel_index(
+            int(np.argmax((band_data == max_scalar) & (~band_mask))), band_data.shape
+        )
+        max_value = max_scalar.item() if hasattr(max_scalar, "item") else max_scalar
+
+        original_coords = rasterio.transform.xy(
+            transform_to_use, max_index[0], max_index[1], offset="center"
+        )
+
         src_crs = dataset.crs
-        x, y = transform(src_crs, dst_crs, [original_coords[0]], [original_coords[1]])
+        if src_crs is not None and dst_crs is not None:
+            x, y = transform(
+                src_crs, dst_crs, [original_coords[0]], [original_coords[1]]
+            )
+            coord_x, coord_y = x[0], y[0]
+            out_crs = dst_crs
+        else:
+            coord_x, coord_y = original_coords[0], original_coords[1]
+            out_crs = src_crs
 
         if return_gdf:
-            x_coords = [x[0]]
-            y_coords = [y[0]]
-            # Create a DataFrame
-            df = pd.DataFrame({"x": x_coords, "y": y_coords})
-
-            # Convert the DataFrame to a GeoDataFrame
-            gdf = gpd.GeoDataFrame(
-                df, geometry=gpd.points_from_xy(df.x, df.y), crs=dst_crs
+            df = pd.DataFrame(
+                {"x": [coord_x], "y": [coord_y], "max_value": [max_value]}
             )
-
+            gdf = gpd.GeoDataFrame(
+                df, geometry=gpd.points_from_xy(df.x, df.y), crs=out_crs
+            )
             if output:
                 gdf.to_file(output, **kwargs)
-
+            return gdf
         else:
-            return {"max_value": max_value, "coordinates": (x[0], y[0]), "crs": dst_crs}
+            return {
+                "max_value": max_value,
+                "coordinates": (coord_x, coord_y),
+                "crs": out_crs,
+            }
 
 
 def point_to_gdf(x, y, point_crs="EPSG:4326", to_crs="EPSG:4326", **kwargs: Any):
