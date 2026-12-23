@@ -3439,7 +3439,6 @@ class Map(ipyleaflet.Map):
         Args:
             filename (str): File path or HTTP URL to the netCDF file.
             variables (int, optional): The variable/band names to extract data from the netCDF file. Defaults to None. If None, all variables will be extracted.
-            port (str, optional): The port to use for the server. Defaults to "default".
             palette (str, optional): The name of the color palette from `palettable` to use when plotting a single band. See https://jiffyclub.github.io/palettable. Default is greyscale
             vmin (float, optional): The minimum value to use when colormapping the palette when plotting a single band. Defaults to None.
             vmax (float, optional): The maximum value to use when colormapping the palette when plotting a single band. Defaults to None.
@@ -3452,6 +3451,8 @@ class Map(ipyleaflet.Map):
             lev (str, optional): Name of the level variable. Defaults to 'lev'.
             level_index (int, optional): Index of level to use. Defaults to 0'.
             time (int, optional): Index of time to use. Defaults to 0'.
+            **kwargs: Additional keyword arguments passed to `add_raster`, which
+                forwards extras such as `port` to `leafmap.get_local_tile_layer`.
         """
 
         tif, vars = common.netcdf_to_tif(
@@ -6566,9 +6567,7 @@ class Map(ipyleaflet.Map):
             hover_style (Optional[Dict[str, Any]], optional): The hover style
                 dictionary for the polygons. Defaults to None.
             name (str, optional): The name of the GeoJSON layer. Defaults to "GeoJSON".
-            widget_width (str, optional): The width of the widgets. Defaults to "250px".
-            info_mode (str, optional): The mode for displaying information,
-                either "on_click" or "on_hover". Defaults to "on_click".
+            text_width (str, optional): The width of the widgets. Defaults to "250px".
             zoom_to_layer (bool, optional): Whether to zoom to the layer bounds.
                 Defaults to True.
             **kwargs (Any): Additional keyword arguments for the GeoJSON layer.
@@ -6809,9 +6808,7 @@ class Map(ipyleaflet.Map):
             hover_style (Optional[Dict[str, Any]], optional): The hover style
                 dictionary for the polygons. Defaults to None.
             name (str, optional): The name of the GeoJSON layer. Defaults to "GeoJSON".
-            widget_width (str, optional): The width of the widgets. Defaults to "250px".
-            info_mode (str, optional): The mode for displaying information,
-                either "on_click" or "on_hover". Defaults to "on_click".
+            text_width (str, optional): The width of the widgets. Defaults to "250px".
             zoom_to_layer (bool, optional): Whether to zoom to the layer bounds.
                 Defaults to True.
             **kwargs (Any): Additional keyword arguments for the GeoJSON layer.
@@ -7987,11 +7984,6 @@ def geojson_layer(
             styling function takes the feature as argument. Defaults to None.
         fill_colors (list, optional): The random colors to use for filling
             polygons. Defaults to ["black"].
-        info_mode (str, optional): Displays the attributes by either on_hover
-            or on_click. Any value other than "on_hover" or "on_click" will
-            be treated as None. Defaults to "on_hover".
-        zoom_to_layer (bool, optional): Whether to zoom to the layer after
-            adding it to the map. Defaults to False.
         encoding (str, optional): The encoding of the GeoJSON file. Defaults
             to "utf-8".
 
