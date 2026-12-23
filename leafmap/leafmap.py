@@ -3451,6 +3451,8 @@ class Map(ipyleaflet.Map):
             lev (str, optional): Name of the level variable. Defaults to 'lev'.
             level_index (int, optional): Index of level to use. Defaults to 0'.
             time (int, optional): Index of time to use. Defaults to 0'.
+            **kwargs: Additional keyword arguments passed to `add_raster`, which
+                forwards extras such as `port` to `leafmap.get_local_tile_layer`.
         """
 
         tif, vars = common.netcdf_to_tif(
