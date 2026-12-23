@@ -3,7 +3,7 @@
 import geopandas as gpd
 import numpy as np
 import pytest
-from shapely.geometry import Polygon, box, mapping
+from shapely.geometry import LineString, Point, Polygon, box, mapping
 
 from leafmap.common import get_max_pixel_coords
 
@@ -155,6 +155,18 @@ def test_negative_values_inside_non_rectangular_roi(tmp_path):
     result = get_max_pixel_coords(tif, roi=roi, return_gdf=False)
     assert result["max_value"] == pytest.approx(-2.0)
     assert result["coordinates"] == pytest.approx((1.5, 1.5))
+
+
+@pytest.mark.parametrize(
+    "geom, expected",
+    [(Point(1.0, 3.0), 5.0), (LineString([(0.0, 2.0), (4.0, 2.0)]), 11.0)],
+)
+def test_roi_on_pixel_edge(tmp_path, geom, expected):
+    arr = np.arange(16, dtype=np.float32).reshape(4, 4)
+    tif = _write_raster(tmp_path / "edge.tif", arr)
+
+    result = get_max_pixel_coords(tif, roi=mapping(geom), return_gdf=False)
+    assert result["max_value"] == pytest.approx(expected)
 
 
 def test_cross_crs_roi_and_output(tmp_path):

@@ -18432,8 +18432,10 @@ def get_max_pixel_coords(
             if not geometries:
                 raise ValueError("ROI contains no valid geometries.")
 
+            # Pad the crop so that points and lines lying exactly on a pixel edge
+            # do not produce an empty window.
             geom_mask, transform_to_use, window = raster_geometry_mask(
-                dataset, geometries, crop=True
+                dataset, geometries, crop=True, pad=True
             )
             band = dataset.read(band_idx, window=window, masked=True)
             band_mask = np.logical_or(np.ma.getmaskarray(band), geom_mask)
