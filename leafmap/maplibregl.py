@@ -1722,17 +1722,20 @@ class Map(MapWidget):
         else:
             opacity_props = [f"{layer_type}-opacity"]
         paint_opacities = (
-            [paint[p] for p in opacity_props if p in paint]
+            {p: paint[p] for p in opacity_props if p in paint}
             if isinstance(paint, dict)
-            else []
+            else {}
         )
         if paint_opacities:
-            # The paint was already applied with the layer, so keep it as is
-            # rather than overwriting it. Only plain numbers can drive the
-            # layer manager slider; expressions fall back to 1.0.
+            # add_layer reset the rendered opacity to 1.0, so send each paint
+            # value again. The base method leaves layer_dict alone.
+            for prop, value in paint_opacities.items():
+                super().set_paint_property(name, prop, value)
+            # Only plain numbers can drive the layer manager slider;
+            # expressions fall back to 1.0.
             numeric = [
                 v
-                for v in paint_opacities
+                for v in paint_opacities.values()
                 if isinstance(v, (int, float)) and not isinstance(v, bool)
             ]
             self.layer_dict[name]["opacity"] = numeric[0] if numeric else 1.0
