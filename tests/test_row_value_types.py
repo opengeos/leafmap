@@ -1,4 +1,4 @@
-"""Popups and layer data keep integer columns as integers when every column is numeric."""
+"""Preserve integer values in all-numeric DataFrames."""
 
 import re
 import unittest
@@ -7,6 +7,7 @@ import pandas as pd
 
 import leafmap.foliumap as foliumap
 import leafmap.leafmap as ipyleafmap
+from leafmap.common import df_to_geojson
 from leafmap.maplibregl import create_arc_layer
 
 
@@ -21,6 +22,27 @@ def _points():
 
 
 class TestRowValueTypes(unittest.TestCase):
+    def test_df_to_geojson_preserves_integer_properties(self):
+        station_ids = [2**53, 2**53 + 1]
+        df = pd.DataFrame(
+            {"lon": [1.25, 2.5], "lat": [40.5, 41.5], "station_id": station_ids}
+        )
+        result = df_to_geojson(df, longitude="lon", latitude="lat")
+        features = result["features"]
+        self.assertEqual(features[0]["geometry"]["coordinates"], [1.25, 40.5])
+        exported = [f["properties"]["station_id"] for f in features]
+        for value in exported:
+            self.assertIsInstance(value, int)
+        self.assertEqual(exported, station_ids)
+
+    def test_df_to_geojson_rejects_duplicate_columns(self):
+        df = pd.DataFrame(
+            [[1.25, 40.5, 31, 57]],
+            columns=["longitude", "latitude", "id", "id"],
+        )
+        with self.assertRaisesRegex(ValueError, "unique column names"):
+            df_to_geojson(df)
+
     def test_folium_point_popups(self):
         m = foliumap.Map()
         m.add_points_from_xy(_points())
