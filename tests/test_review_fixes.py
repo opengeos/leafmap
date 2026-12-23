@@ -352,6 +352,58 @@ class TestMapLibreFixes(unittest.TestCase):
             m = self.maplibregl.Map(style=EMPTY_STYLE)
             self.assertTrue(m._use_message_queue)
 
+    def _point_gdf(self):
+        return gpd.GeoDataFrame(
+            {"x": [1, 2]},
+            geometry=[Point(0, 0), Point(1, 1)],
+            crs="EPSG:4326",
+        )
+
+    def test_add_geojson_symbol_paint_opacity_preserved(self):
+        """Symbol text-opacity/icon-opacity in paint is not reset to 1.0."""
+        m = self.maplibregl.Map(style=EMPTY_STYLE)
+        m.add_vector(
+            self._point_gdf(),
+            layer_type="symbol",
+            paint={"text-opacity": 0.2},
+            name="pts",
+        )
+        paint = m.layer_dict["pts"]["layer"].paint
+        self.assertEqual(paint["text-opacity"], 0.2)
+        self.assertNotIn("icon-opacity", paint)
+        self.assertEqual(m.layer_dict["pts"]["opacity"], 0.2)
+
+    def test_add_geojson_opacity_expression_layer_interact(self):
+        """An opacity expression must not break the layer widget slider."""
+        m = self.maplibregl.Map(style=EMPTY_STYLE)
+        expr = ["get", "x"]
+        m.add_vector(
+            self._point_gdf(),
+            layer_type="circle",
+            paint={"circle-opacity": expr},
+            name="v",
+        )
+        self.assertEqual(m.layer_dict["v"]["layer"].paint["circle-opacity"], expr)
+        self.assertEqual(m.layer_dict["v"]["opacity"], 1.0)
+        m.layer_interact("v")
+
+    def test_add_geojson_layer_manager_shows_paint_opacity(self):
+        """The layer manager is refreshed after the paint opacity is stored."""
+        m = self.maplibregl.Map(style=EMPTY_STYLE)
+        refreshed = []
+        m.layer_manager = type(
+            "LM",
+            (),
+            {"refresh": lambda self_: refreshed.append(m.layer_dict["v"]["opacity"])},
+        )()
+        m.add_vector(
+            self._point_gdf(),
+            layer_type="circle",
+            paint={"circle-opacity": 0.3},
+            name="v",
+        )
+        self.assertEqual(refreshed[-1], 0.3)
+
 
 if __name__ == "__main__":
     unittest.main()
