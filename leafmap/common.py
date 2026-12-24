@@ -1003,7 +1003,7 @@ def csv_to_geojson(
         out_geojson (str): The file path to the exported GeoJSON. Default to None.
         latitude (str, optional): The name of the column containing latitude coordinates. Defaults to "latitude".
         longitude (str, optional): The name of the column containing longitude coordinates. Defaults to "longitude".
-        encoding (str, optional): The encoding of characters. Defaults to "utf-8".
+        encoding (str, optional): The encoding of the input CSV and of the exported GeoJSON. Defaults to "utf-8".
 
     """
 
@@ -1014,7 +1014,7 @@ def csv_to_geojson(
     if out_geojson is not None:
         out_geojson = check_file_path(out_geojson)
 
-    df = pd.read_csv(in_csv)
+    df = pd.read_csv(in_csv, encoding=encoding)
     geojson = df_to_geojson(
         df, latitude=latitude, longitude=longitude, encoding=encoding
     )
@@ -1051,18 +1051,19 @@ def csv_to_gdf(
 
     check_package(name="geopandas", URL="https://geopandas.org")
 
+    import tempfile
+
     import geopandas as gpd
     import pandas as pd
     from shapely import wkt
 
-    out_dir = os.getcwd()
-
     if geometry is None:
-        out_geojson = os.path.join(out_dir, random_string() + ".geojson")
-        csv_to_geojson(in_csv, out_geojson, latitude, longitude, encoding=encoding)
-
-        gdf = gpd.read_file(out_geojson)
-        os.remove(out_geojson)
+        df = pd.read_csv(github_raw_url(in_csv), encoding=encoding)
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            out_geojson = os.path.join(tmp_dir, "points.geojson")
+            # GeoPandas expects UTF-8, whatever the encoding of the CSV.
+            df_to_geojson(df, out_geojson, latitude, longitude, encoding="utf-8")
+            gdf = gpd.read_file(out_geojson)
         # GeoJSON is always read back as EPSG:4326, but the coordinates are the
         # raw column values, so label them with the requested CRS.
         if crs is not None:
@@ -4236,9 +4237,11 @@ def geojson_to_df(in_geojson, encoding="utf-8", drop_geometry=True):
         data = in_geojson
 
     df = pd.json_normalize(data["features"])
-    df.columns = [col.replace("properties.", "") for col in df.columns]
     if drop_geometry:
-        df = df[df.columns.drop(list(df.filter(regex="geometry")))]
+        df = df.drop(
+            columns=[c for c in df if c == "geometry" or c.startswith("geometry.")]
+        )
+    df.columns = [col.removeprefix("properties.") for col in df.columns]
     return df
 
 
@@ -12149,7 +12152,11 @@ def array_to_memory_file(
         max_value = np.max(array)
         # Determine the best dtype for the array
         if min_value >= 0 and max_value <= 1:
-            dtype = np.float32
+            # A color table needs integer data, so write a 0/1 mask as integers
+            if colormap and np.array_equal(array, array.astype(np.uint8)):
+                dtype = np.uint8
+            else:
+                dtype = np.float32
         elif min_value >= 0 and max_value <= 255:
             dtype = np.uint8
         elif min_value >= -128 and max_value <= 127:
@@ -12364,7 +12371,11 @@ def array_to_image(
         max_value = np.max(array)
         # Determine the best dtype for the array
         if min_value >= 0 and max_value <= 1:
-            dtype = np.float32
+            # A color table needs integer data, so write a 0/1 mask as integers
+            if colormap and np.array_equal(array, array.astype(np.uint8)):
+                dtype = np.uint8
+            else:
+                dtype = np.float32
         elif min_value >= 0 and max_value <= 255:
             dtype = np.uint8
         elif min_value >= -128 and max_value <= 127:
@@ -12378,6 +12389,10 @@ def array_to_image(
 
     # Convert the array to the best dtype
     array = array.astype(dtype)
+
+    if colormap:
+        # get_image_colormap() returns string keys, but rasterio needs integers.
+        colormap = {int(k): v for k, v in colormap.items()}
 
     # Define the GeoTIFF metadata
     metadata = {

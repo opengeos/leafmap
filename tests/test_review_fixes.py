@@ -32,6 +32,45 @@ class TestCommonFixes(unittest.TestCase):
         self.assertTrue(gdf.geometry.has_z.all())
         self.assertEqual(gdf.geometry.iloc[1].z, 6.0)
 
+    def test_geojson_to_df_preserves_geometry_properties(self):
+        data = {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "properties": {"geometry_source": "survey"},
+                    "geometry": {"type": "Point", "coordinates": [77, 28]},
+                },
+                {
+                    "type": "Feature",
+                    "properties": {"geometry_source": "unknown"},
+                    "geometry": None,
+                },
+            ],
+        }
+        df = common.geojson_to_df(data)
+        self.assertEqual(list(df.columns), ["type", "geometry_source"])
+        self.assertEqual(df["geometry_source"].tolist(), ["survey", "unknown"])
+
+        full = common.geojson_to_df(data, drop_geometry=False)
+        self.assertEqual(full.loc[0, "geometry.coordinates"], [77, 28])
+
+    def test_geojson_to_df_removes_only_leading_properties_prefix(self):
+        key = "geometry_source.properties.name"
+        data = {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "properties": {key: "survey", "geometry_source.name": "map"},
+                    "geometry": None,
+                }
+            ],
+        }
+        df = common.geojson_to_df(data)
+        self.assertEqual(df.loc[0, key], "survey")
+        self.assertEqual(df.loc[0, "geometry_source.name"], "map")
+
     def test_geom_type_on_filtered_gdf(self):
         """Geometry type lookup must not depend on index label 0."""
         gdf = gpd.GeoDataFrame(
@@ -111,6 +150,64 @@ class TestCommonFixes(unittest.TestCase):
             )
             with rasterio.open(out) as src:
                 self.assertEqual(src.dtypes[0], "uint8")
+
+    def test_array_to_image_file_accepts_string_colormap_keys(self):
+        """get_image_colormap() returns string keys, which must work on output."""
+        import rasterio
+
+        arr = np.array([[0, 1], [2, 3]], dtype=np.uint8)
+        colormap = {"1": (255, 0, 0, 255), "2": (0, 255, 0, 255)}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "classes.tif")
+            common.array_to_image(
+                arr,
+                output=out,
+                cellsize=1,
+                crs="EPSG:4326",
+                transform=(1, 0, 0, 0, -1, 0),
+                colormap=colormap,
+            )
+            with rasterio.open(out) as src:
+                written = src.colormap(1)
+        self.assertEqual(written[1], (255, 0, 0, 255))
+        self.assertEqual(written[2], (0, 255, 0, 255))
+
+    def test_array_to_image_mask_with_colormap(self):
+        """A 0/1 mask with a colormap is written as integers with the colors."""
+        import rasterio
+
+        arr = np.array([[0, 1], [1, 0]])
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, dtype in (("a.tif", bool), ("b.tiff", int), ("c.tif", float)):
+                out = os.path.join(tmp, name)
+                common.array_to_image(
+                    arr.astype(dtype),
+                    output=out,
+                    cellsize=1,
+                    crs="EPSG:4326",
+                    transform=(1, 0, 0, 0, -1, 0),
+                    colormap={"1": (255, 0, 0, 255)},
+                )
+                self.assertFalse(os.path.exists(out + ".aux.xml"))
+                with rasterio.open(out) as src:
+                    self.assertEqual(src.dtypes[0], "uint8")
+                    self.assertEqual(src.colormap(1)[1], (255, 0, 0, 255))
+
+    def test_array_to_image_memory_mask_with_colormap(self):
+        """In memory, a 0/1 mask with a colormap is integer, fractions stay float."""
+        mask = np.array([[0, 1], [1, 0]])
+        for arr, dtype in ((mask, "uint8"), (mask * 0.5, "float32")):
+            with common.array_to_image(
+                arr,
+                cellsize=1,
+                crs="EPSG:4326",
+                driver="GTiff",
+                colormap={"1": (255, 0, 0, 255)},
+            ) as src:
+                self.assertEqual(src.dtypes[0], dtype)
+                np.testing.assert_array_equal(src.read(1), arr)
+                if dtype == "uint8":
+                    self.assertEqual(src.colormap(1)[1], (255, 0, 0, 255))
 
     def test_array_to_image_keeps_float(self):
         """Float data in [-1, 1] must not be truncated to integers."""
