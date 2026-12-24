@@ -318,6 +318,27 @@ class TestCommon(unittest.TestCase):
             ],
         )
 
+    def test_connect_points_as_line_reprojects(self):
+        """Points in another CRS are converted, not just labeled with the new one."""
+        points = geopandas.GeoDataFrame(
+            geometry=geopandas.points_from_xy([10, 11, 12], [50, 51, 52]),
+            crs="EPSG:4326",
+        )
+        for single_line in (True, False):
+            expected = connect_points_as_line(points, single_line=single_line)
+            result = connect_points_as_line(
+                points.to_crs("EPSG:3857"), single_line=single_line
+            )
+            self.assertEqual(result.crs, "EPSG:4326")
+            self.assertTrue(result.geom_equals_exact(expected, tolerance=1e-6).all())
+
+        # Without a CRS there is nothing to convert from.
+        no_crs = points.set_crs(None, allow_override=True)
+        self.assertEqual(
+            list(connect_points_as_line(no_crs).geometry[0].coords),
+            [(10, 50), (11, 51), (12, 52)],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
