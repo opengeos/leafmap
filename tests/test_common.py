@@ -52,6 +52,41 @@ class TestCommon(unittest.TestCase):
     def test_csv_to_geojson(self):
         self.assertIsInstance(csv_to_geojson(self.in_csv), dict)
 
+    def test_csv_to_geojson_encoding(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            in_csv = os.path.join(tmp_dir, "points.csv")
+            with open(in_csv, "w", encoding="latin-1") as f:
+                f.write("name,latitude,longitude\nMálaga,36.72,-4.42\n")
+            geojson = csv_to_geojson(in_csv, encoding="latin-1")
+            gdf = csv_to_gdf(in_csv, encoding="latin-1")
+        self.assertEqual(geojson["features"][0]["properties"]["name"], "Málaga")
+        self.assertEqual(gdf["name"][0], "Málaga")
+
+    def test_csv_to_gdf_utf16(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            in_csv = os.path.join(tmp_dir, "points.csv")
+            with open(in_csv, "w", encoding="utf-16") as f:
+                f.write("name,latitude,longitude\nMálaga,36.72,-4.42\n")
+            gdf = csv_to_gdf(in_csv, encoding="utf-16")
+        self.assertEqual(gdf["name"][0], "Málaga")
+
+    def test_csv_to_gdf_keeps_existing_files(self):
+        """A failed conversion must not delete files in the working directory."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            in_csv = os.path.join(tmp_dir, "points.csv")
+            with open(in_csv, "w", encoding="utf-8") as f:
+                f.write("name,y,x\nA,36.72,-4.42\n")
+            existing = os.path.join(tmp_dir, "abc.geojson")
+            with open(existing, "w", encoding="utf-8") as f:
+                f.write("{}")
+            with (
+                patch("leafmap.common.random_string", return_value="abc"),
+                patch("leafmap.common.os.getcwd", return_value=tmp_dir),
+                self.assertRaises(KeyError),
+            ):
+                csv_to_gdf(in_csv)
+            self.assertTrue(os.path.exists(existing))
+
     def test_csv_to_df(self):
         self.assertIsInstance(csv_to_df(self.in_csv), pandas.DataFrame)
 
