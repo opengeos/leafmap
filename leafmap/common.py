@@ -9769,7 +9769,7 @@ def filter_date(
     Args:
         data (str | DataFrame | GeoDataFrame): The input data to filter. Can be a file path or a DataFrame or GeoDataFrame.
         start_date (str, optional): The start date, e.g., 2023-01-01. Defaults to None.
-        end_date (str, optional): The end date, e.g., 2023-12-31. Defaults to None.
+        end_date (str, optional): The end date, e.g., 2023-12-31. Defaults to None, which means the current time.
         date_field (str, optional): The name of the date field. Defaults to "date".
         date_args (dict, optional): Additional arguments for pd.to_datetime. Defaults to {}.
 
@@ -9801,7 +9801,8 @@ def filter_date(
     if start_date is None:
         start_date = dates.min()
 
-    return data.loc[(dates >= start_date) & (dates <= end_date)]
+    # Copy, so that pandas 2 does not warn when the caller changes the result
+    return data.loc[(dates >= start_date) & (dates <= end_date)].copy()
 
 
 def skip_mkdocs_build():

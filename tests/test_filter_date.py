@@ -1,5 +1,7 @@
 """Tests for filter_date and disjoint."""
 
+import warnings
+
 import geopandas as gpd
 import pandas as pd
 import pytest
@@ -23,6 +25,17 @@ def test_filter_date_leaves_the_data_alone(points):
     assert result["date"].tolist() == ["2023-06-01"]
     assert list(result.columns) == ["date", "geometry"]
     assert list(points.columns) == ["date", "geometry"]
+
+
+def test_filter_date_result_can_be_changed(points):
+    """Pandas 2 warns when a column is assigned to an uncopied selection."""
+    result = common.filter_date(points, "2023-02-01", "2023-12-31")
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        result["new"] = 1
+
+    assert "new" not in points.columns
 
 
 @pytest.mark.parametrize("tz", [None, "UTC"])
