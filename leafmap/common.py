@@ -6189,7 +6189,9 @@ def classify(
         "UserDefined",
     ]
 
-    if scheme.lower() not in [s.lower() for s in allowed_schemes]:
+    if init_column is None and scheme.lower() not in [
+        s.lower() for s in allowed_schemes
+    ]:
         raise ValueError(
             f"{scheme} is not a valid scheme. It must be one of {allowed_schemes}."
         )

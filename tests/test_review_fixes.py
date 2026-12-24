@@ -122,6 +122,15 @@ class TestCommonFixes(unittest.TestCase):
         self.assertEqual(result["category"].tolist(), [1] * 10 + [2] * 2 + [3])
         self.assertEqual(result["color"].tolist(), [legend[v] for v in values])
 
+    def test_classify_scheme_ignored_for_string_column(self):
+        """The scheme is only validated for numeric columns."""
+        df = pd.DataFrame({"landcover": ["forest", "water"], "value": [1, 2]})
+        result, legend = common.classify(df, "landcover", scheme=None)
+        self.assertEqual(result["category"].tolist(), [1, 2])
+        self.assertEqual(list(legend), ["forest", "water"])
+        with self.assertRaises(ValueError):
+            common.classify(df, "value", scheme="invalid")
+
     def test_construct_bbox_returns_gdf(self):
         """construct_bbox must import geopandas itself."""
         gdf = common.construct_bbox(0, 0, 1, 1, return_gdf=True)
