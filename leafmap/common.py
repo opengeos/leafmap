@@ -9781,15 +9781,13 @@ def filter_date(
     Args:
         data (str | DataFrame | GeoDataFrame): The input data to filter. Can be a file path or a DataFrame or GeoDataFrame.
         start_date (str, optional): The start date, e.g., 2023-01-01. Defaults to None.
-        end_date (str, optional): The end date, e.g., 2023-12-31. Defaults to None.
+        end_date (str, optional): The end date, e.g., 2023-12-31. Defaults to None, which means the current time.
         date_field (str, optional): The name of the date field. Defaults to "date".
         date_args (dict, optional): Additional arguments for pd.to_datetime. Defaults to {}.
 
     Returns:
         The filtered data.
     """
-
-    import datetime
 
     import geopandas as gpd
     import pandas as pd
@@ -9804,18 +9802,19 @@ def filter_date(
     if date_field not in data.columns:
         raise ValueError(f"date_field must be one of {data.columns}")
 
-    new_field = f"{date_field}_temp"
-    data[new_field] = pd.to_datetime(data[date_field], **date_args)
+    # Keep the dates apart, so that the caller's data gets no extra column
+    dates = pd.to_datetime(data[date_field], **date_args)
 
     if end_date is None:
-        end_date = datetime.datetime.now().strftime("%Y-%m-%d")
+        # Text can also be compared with dates that errors="ignore" left as text
+        tz = getattr(dates.dtype, "tz", None)
+        end_date = pd.Timestamp.now(tz=tz).isoformat(sep=" ")
 
     if start_date is None:
-        start_date = data[new_field].min()
+        start_date = dates.min()
 
-    mask = (data[new_field] >= start_date) & (data[new_field] <= end_date)
-    result = data.loc[mask]
-    return result.drop(columns=[new_field])
+    # Copy, so that pandas 2 does not warn when the caller changes the result
+    return data.loc[(dates >= start_date) & (dates <= end_date)].copy()
 
 
 def skip_mkdocs_build():
@@ -9856,7 +9855,8 @@ def disjoint(input_features, selecting_features, output=None, **kwargs: Any) -> 
 
     selecting_features = selecting_features.to_crs(input_features.crs)
 
-    input_features["savedindex"] = input_features.index
+    # assign() returns a copy, so that the caller's data gets no extra column
+    input_features = input_features.assign(savedindex=input_features.index)
     intersecting = selecting_features.sjoin(input_features, how="inner")["savedindex"]
     results = input_features[~input_features.savedindex.isin(intersecting)].drop(
         columns=["savedindex"]
