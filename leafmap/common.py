@@ -525,6 +525,9 @@ def display_html(
     """
     Displays an HTML file or HTML string in a Jupyter Notebook.
 
+    The iframe is not sandboxed, so scripts in the HTML can access the notebook
+    page. Only display HTML from a source you trust.
+
     Args:
         html (Union[str, bytes]): Path to an HTML file or an HTML string.
         width (str, optional): Width of the displayed iframe. Default is '100%'.
