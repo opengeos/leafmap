@@ -323,7 +323,7 @@ class Map:
             gdf (GeoDataFrame): The GeoDataFrame to add to the map.
             to_crs (str, optional): The CRS to use for the GeoDataFrame. Defaults to "epsg:3857".
             tooltips (list, optional): A list of column names to use for tooltips in the form of [(name, @column_name), ...]. Defaults to None, which uses all columns.
-            **kwargs (Any): Arbitrary keyword arguments for bokeh.figure.circle, multi_line, and patches. For more info, see
+            **kwargs (Any): Arbitrary keyword arguments for bokeh.figure.scatter (circle if radius is given), multi_line, and patches. For more info, see
                 https://docs.bokeh.org/en/latest/docs/reference/plotting/figure.html#bokeh.plotting.figure
         """
         import geopandas as gpd
@@ -382,7 +382,7 @@ class Map:
             to_crs (str, optional): The CRS to use for the GeoDataFrame. Defaults to "epsg:3857".
             tooltips (list, optional): A list of column names to use for tooltips in the form of [(name, @column_name), ...]. Defaults to None, which uses all columns.
             fit_bounds (bool, optional): A flag indicating whether to fit the map bounds to the GeoJSON. Defaults to True.
-            **kwargs (Any): Arbitrary keyword arguments for bokeh.figure.circle, multi_line, and patches. For more info, see
+            **kwargs (Any): Arbitrary keyword arguments for bokeh.figure.scatter (circle if radius is given), multi_line, and patches. For more info, see
                 https://docs.bokeh.org/en/latest/docs/reference/plotting/figure.html#bokeh.plotting.figure
         """
         import geopandas as gpd
@@ -414,7 +414,7 @@ class Map:
             to_crs (str, optional): The CRS to use for the GeoDataFrame. Defaults to "epsg:3857".
             tooltips (list, optional): A list of column names to use for tooltips in the form of [(name, @column_name), ...]. Defaults to None, which uses all columns.
             fit_bounds (bool, optional): A flag indicating whether to fit the map bounds to the shapefile. Defaults to True.
-            **kwargs (Any): Arbitrary keyword arguments for bokeh.figure.circle, multi_line, and patches. For more info, see
+            **kwargs (Any): Arbitrary keyword arguments for bokeh.figure.scatter (circle if radius is given), multi_line, and patches. For more info, see
                 https://docs.bokeh.org/en/latest/docs/reference/plotting/figure.html#bokeh.plotting.figure
         """
         import glob
@@ -467,7 +467,7 @@ class Map:
             to_crs (str, optional): The CRS to use for the GeoDataFrame. Defaults to "epsg:3857".
             tooltips (list, optional): A list of column names to use for tooltips in the form of [(name, @column_name), ...]. Defaults to None, which uses all columns.
             fit_bounds (bool, optional): A flag indicating whether to fit the map bounds to the vector dataset. Defaults to True.
-            **kwargs (Any): Arbitrary keyword arguments for bokeh.figure.circle, multi_line, and patches. For more info, see
+            **kwargs (Any): Arbitrary keyword arguments for bokeh.figure.scatter (circle if radius is given), multi_line, and patches. For more info, see
                 https://docs.bokeh.org/en/latest/docs/reference/plotting/figure.html#bokeh.plotting.figure
         """
         import geopandas as gpd
