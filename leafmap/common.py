@@ -9794,7 +9794,9 @@ def filter_date(
     dates = pd.to_datetime(data[date_field], **date_args)
 
     if end_date is None:
-        end_date = pd.Timestamp.now(tz=dates.dt.tz)
+        # Text can also be compared with dates that errors="ignore" left as text
+        tz = getattr(dates.dtype, "tz", None)
+        end_date = pd.Timestamp.now(tz=tz).isoformat(sep=" ")
 
     if start_date is None:
         start_date = dates.min()

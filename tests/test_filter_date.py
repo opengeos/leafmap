@@ -36,6 +36,16 @@ def test_filter_date_without_end_includes_today(tz):
     assert common.filter_date(df)["age"].tolist() == ["a day", "a minute"]
 
 
+def test_filter_date_with_dates_left_as_text(monkeypatch):
+    """Before pandas 3, to_datetime(errors="ignore") returned the text as it was."""
+    monkeypatch.setattr(pd, "to_datetime", lambda dates, **kwargs: dates)
+    df = pd.DataFrame({"date": ["2023-01-01", "2023-06-01", "unknown"]})
+
+    result = common.filter_date(df, date_args={"errors": "ignore"})
+
+    assert result["date"].tolist() == ["2023-01-01", "2023-06-01"]
+
+
 def test_disjoint_leaves_the_data_alone(points):
     result = common.disjoint(points, points.iloc[[0]])
 
