@@ -7509,7 +7509,7 @@ def get_geometry_coords(row, geom, coord_type, shape_type, mercator=False):
     :param: (str) shape_type
     """
 
-    if row[geom] is None:
+    if row[geom] is None or row[geom].is_empty:
         # Points have one value per row, other types a list of vertices.
         return float("nan") if "point" in shape_type.lower() else []
 

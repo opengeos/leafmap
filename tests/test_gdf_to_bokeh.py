@@ -80,11 +80,12 @@ def test_all_geometries_missing():
     assert list(data["x"]) == list(data["y"]) == [[], []]
 
 
+@pytest.mark.parametrize("value", [None, Point()])
 @pytest.mark.parametrize("missing", [0, 1])
-def test_missing_point_is_nan(missing):
+def test_missing_point_is_nan(missing, value):
     """Point tables keep one number per row, NaN where the point is missing."""
     points = [Point(1, 2), Point(1, 2)]
-    points[missing] = None
+    points[missing] = value
     gdf = gpd.GeoDataFrame({"n": [1, 2]}, geometry=points, crs=4326)
 
     data = common.gdf_to_bokeh(gdf).data
