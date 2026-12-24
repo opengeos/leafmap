@@ -7454,6 +7454,16 @@ def bounds_to_xy_range(
 
     xmin, ymin = lnglat_to_meters(west, south)
     xmax, ymax = lnglat_to_meters(east, north)
+
+    # lnglat_to_meters() places the poles at the edge of the map. Bounds that lie
+    # entirely beyond that edge need a limit further out to stay in order.
+    if south < north and ymin >= ymax:
+        polar_limit = 238107693.26
+        if north >= 90:
+            ymax = polar_limit
+        else:
+            ymin = -polar_limit
+
     x_range = (xmin, xmax)
     y_range = (ymin, ymax)
     return x_range, y_range
