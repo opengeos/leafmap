@@ -15658,7 +15658,8 @@ def df_to_gdf(
     import geopandas as gpd
     from shapely import wkt
 
-    # Convert the geometry column to Shapely geometry objects
+    # Convert the geometry column to Shapely geometry objects in a new DataFrame
+    df = df.copy(deep=False)
     df[geometry] = df[geometry].apply(lambda x: wkt.loads(x))
 
     # Convert the pandas DataFrame to a GeoPandas GeoDataFrame
@@ -17607,11 +17608,12 @@ def convert_to_gdf(
     # If include_cols is specified, filter the DataFrame to include only those columns
     if included:
         if geometry:
-            included.append(geometry)
+            required = [geometry]
         elif lat and lon:
-            included.append(lat)
-            included.append(lon)
-        data = data[included]
+            required = [lat, lon]
+        else:
+            required = []
+        data = data[included + [col for col in required if col not in included]]
 
     # Exclude specified columns if provided
     if excluded:
@@ -17636,10 +17638,11 @@ def convert_to_gdf(
                     return None
             return x
 
-        data = data[data[geometry].notnull()]
+        data = data[data[geometry].notnull()].copy()
         data[geometry] = data[geometry].apply(convert_geometry)
     elif lat and lon:
         # Create a geometry column from latitude and longitude
+        data = data.copy()
         data["geometry"] = gpd.points_from_xy(data[lon], data[lat])
         geometry = "geometry"
     else:
