@@ -18635,7 +18635,8 @@ def connect_points_as_line(
 
     # Sort the GeoDataFrame by the specified column or by index if None
     gdf_sorted = gdf.sort_values(by=sort_column) if sort_column else gdf.sort_index()
-    if gdf_sorted.crs is not None:
+    # Without a source or target CRS there is nothing to convert
+    if crs is not None and getattr(gdf_sorted, "crs", None) is not None:
         gdf_sorted = gdf_sorted.to_crs(crs)
 
     if single_line:

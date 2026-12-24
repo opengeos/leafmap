@@ -339,6 +339,16 @@ class TestCommon(unittest.TestCase):
             [(10, 50), (11, 51), (12, 52)],
         )
 
+        # Neither is there with crs=None or a plain DataFrame, which has no crs.
+        frame = pandas.DataFrame({"geometry": list(points.geometry)})
+        for result in (
+            connect_points_as_line(points, crs=None),
+            connect_points_as_line(frame),
+        ):
+            self.assertEqual(
+                list(result.geometry[0].coords), [(10, 50), (11, 51), (12, 52)]
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
