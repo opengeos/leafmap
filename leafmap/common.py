@@ -19806,10 +19806,17 @@ def create_lines_from_points(
 
     # Features without a match value or a geometry cannot be paired
     def matchable(points):
-        for feature in to_geojson(points)["features"]:
+        features = to_geojson(points)["features"]
+        if features and not any(
+            col in feature or col in (feature.get("properties") or {})
+            for feature in features
+        ):
+            # Most likely a misspelled column name
+            raise KeyError(col)
+        for feature in features:
             properties = feature.get("properties") or {}
             # A property wins over the feature "id", which holds the GeoDataFrame index
-            value = properties[col] if col in properties else feature[col]
+            value = properties[col] if col in properties else feature.get(col)
             if value is not None and feature["geometry"] is not None:
                 yield value, feature
 

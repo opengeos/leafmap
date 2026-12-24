@@ -66,3 +66,22 @@ def test_points_without_an_id_or_a_geometry_are_skipped():
 
     lines = create_lines_from_points(src, dst, return_gdf=True)
     assert list(lines["id"]) == [1]
+
+
+def test_dict_features_without_a_match_key_are_skipped():
+    """Skip GeoJSON features that lack the match key in both places."""
+    src = _points([1, 2], [(0, 0), (5, 5)]).__geo_interface__
+    dst = _points([1, 2], [(1, 0), (8, 8)]).__geo_interface__
+    for collection in (src, dst):
+        del collection["features"][1]["id"]
+        del collection["features"][1]["properties"]["id"]
+
+    lines = create_lines_from_points(src, dst, return_gdf=True)
+    assert list(lines["id"]) == [1]
+
+
+def test_unknown_column_raises():
+    """Report a column that no feature has instead of returning no lines."""
+    points = _points([1], [(0, 0)])
+    with pytest.raises(KeyError, match="name"):
+        create_lines_from_points(points, points, col="name")
