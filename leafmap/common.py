@@ -6058,6 +6058,7 @@ def classify(
             'JenksCaspallSampled', 'MaxP', 'MaximumBreaks',
             'NaturalBreaks', 'Quantiles', 'Percentiles', 'StdMean',
             'UserDefined'). Arguments can be passed in classification_kwds.
+            Ignored if column is categorical, where each category is its own class.
         k (int, optional): Number of classes (ignored if scheme is None or if column is categorical). Default to 5.
         legend_kwds (dict, optional): Keyword arguments to pass to :func:`matplotlib.pyplot.legend` or `matplotlib.pyplot.colorbar`. Defaults to None.
             Keyword arguments to pass to :func:`matplotlib.pyplot.legend` or
@@ -6072,7 +6073,7 @@ def classify(
             interval : boolean (default False)
                 An option to control brackets from mapclassify legend.
                 If True, open/closed interval brackets are shown in the legend.
-        classification_kwds (dict, optional): Keyword arguments to pass to mapclassify. Defaults to None.
+        classification_kwds (dict, optional): Keyword arguments to pass to mapclassify (ignored if column is categorical). Defaults to None.
 
     Returns:
         A pandas dataframe with the classification applied and a legend dictionary.
@@ -6188,7 +6189,9 @@ def classify(
         "UserDefined",
     ]
 
-    if scheme.lower() not in [s.lower() for s in allowed_schemes]:
+    if init_column is None and scheme.lower() not in [
+        s.lower() for s in allowed_schemes
+    ]:
         raise ValueError(
             f"{scheme} is not a valid scheme. It must be one of {allowed_schemes}."
         )
@@ -6198,9 +6201,16 @@ def classify(
     if "k" not in classification_kwds:
         classification_kwds["k"] = k
 
-    binning = mapclassify.classify(
-        np.asarray(values[~nan_idx]), scheme, **classification_kwds
-    )
+    if init_column is not None:
+        # Each category code is its own class; a statistical scheme could merge
+        # codes when the values are unevenly distributed.
+        binning = mapclassify.UserDefined(
+            np.asarray(values[~nan_idx]), bins=list(range(k))
+        )
+    else:
+        binning = mapclassify.classify(
+            np.asarray(values[~nan_idx]), scheme, **classification_kwds
+        )
     df["category"] = np.nan
     df.loc[~nan_idx, "category"] = binning.yb
     df["color"] = None
