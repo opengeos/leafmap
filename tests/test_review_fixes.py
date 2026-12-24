@@ -133,6 +133,27 @@ class TestCommonFixes(unittest.TestCase):
         self.assertEqual(written[1], (255, 0, 0, 255))
         self.assertEqual(written[2], (0, 255, 0, 255))
 
+    def test_array_to_image_mask_with_colormap(self):
+        """A 0/1 mask with a colormap is written as integers with the colors."""
+        import rasterio
+
+        arr = np.array([[0, 1], [1, 0]])
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, dtype in (("a.tif", bool), ("b.tiff", int), ("c.tif", float)):
+                out = os.path.join(tmp, name)
+                common.array_to_image(
+                    arr.astype(dtype),
+                    output=out,
+                    cellsize=1,
+                    crs="EPSG:4326",
+                    transform=(1, 0, 0, 0, -1, 0),
+                    colormap={"1": (255, 0, 0, 255)},
+                )
+                self.assertFalse(os.path.exists(out + ".aux.xml"))
+                with rasterio.open(out) as src:
+                    self.assertEqual(src.dtypes[0], "uint8")
+                    self.assertEqual(src.colormap(1)[1], (255, 0, 0, 255))
+
     def test_array_to_image_keeps_float(self):
         """Float data in [-1, 1] must not be truncated to integers."""
         import rasterio

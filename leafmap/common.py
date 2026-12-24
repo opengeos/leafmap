@@ -12149,7 +12149,11 @@ def array_to_memory_file(
         max_value = np.max(array)
         # Determine the best dtype for the array
         if min_value >= 0 and max_value <= 1:
-            dtype = np.float32
+            # A color table needs integer data, so write a 0/1 mask as integers
+            if colormap and np.array_equal(array, array.astype(np.uint8)):
+                dtype = np.uint8
+            else:
+                dtype = np.float32
         elif min_value >= 0 and max_value <= 255:
             dtype = np.uint8
         elif min_value >= -128 and max_value <= 127:
@@ -12364,7 +12368,11 @@ def array_to_image(
         max_value = np.max(array)
         # Determine the best dtype for the array
         if min_value >= 0 and max_value <= 1:
-            dtype = np.float32
+            # A color table needs integer data, so write a 0/1 mask as integers
+            if colormap and np.array_equal(array, array.astype(np.uint8)):
+                dtype = np.uint8
+            else:
+                dtype = np.float32
         elif min_value >= 0 and max_value <= 255:
             dtype = np.uint8
         elif min_value >= -128 and max_value <= 127:
