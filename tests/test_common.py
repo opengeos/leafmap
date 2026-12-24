@@ -93,6 +93,22 @@ class TestCommon(unittest.TestCase):
     def test_gdf_to_geojson(self):
         self.assertIsInstance(gdf_to_geojson(csv_to_gdf(self.in_csv)), dict)
 
+    def test_gdf_bounds_and_centroid_keep_crs(self):
+        for crs in ["EPSG:4326", "EPSG:32633", None]:
+            with self.subTest(crs=crs):
+                gdf = geopandas.GeoDataFrame(
+                    geometry=geopandas.points_from_xy([10, 30], [40, 60]), crs=crs
+                )
+
+                bounds = gdf_bounds(gdf, return_geom=True)
+                self.assertEqual(bounds.crs, gdf.crs)
+                self.assertEqual(bounds.total_bounds.tolist(), [10, 40, 30, 60])
+
+                centroid = gdf_centroid(gdf, return_geom=True)
+                self.assertEqual(centroid.crs, gdf.crs)
+                self.assertEqual((centroid.x[0], centroid.y[0]), (20, 50))
+                self.assertEqual(gdf_centroid(gdf), (20, 50))
+
     def test_kml_to_geojson(self):
         self.assertIsInstance(kml_to_geojson(self.in_kml), dict)
 

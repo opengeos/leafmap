@@ -4337,7 +4337,7 @@ def gdf_bounds(gdf, return_geom=False):
     """
     bounds = gdf.total_bounds
     if return_geom:
-        return bbox_to_gdf(bbox=bounds)
+        return bbox_to_gdf(bbox=bounds, crs=gdf.crs)
     else:
         return bounds
 
