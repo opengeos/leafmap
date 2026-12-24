@@ -7375,9 +7375,6 @@ def lnglat_to_meters(longitude, latitude):
     """
     import numpy as np
 
-    # Web Mercator ends here, the poles are at infinity.
-    latitude = np.clip(latitude, -85.0511287798066, 85.0511287798066)
-
     origin_shift = np.pi * 6378137
     easting = longitude * origin_shift / 180.0
     northing = np.log(np.tan((90 + latitude) * np.pi / 360.0)) * origin_shift / np.pi
@@ -7388,7 +7385,8 @@ def lnglat_to_meters(longitude, latitude):
         else:
             easting = -20026376
 
-    if np.isnan(northing):
+    # The poles are at infinity in Web Mercator.
+    if np.isnan(northing) or abs(latitude) >= 90:
         if latitude > 0:
             northing = 20048966
         else:
