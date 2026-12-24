@@ -54,3 +54,15 @@ def test_bbox_coordinates(points, data_crs, kind):
 def test_bbox_with_wrong_length(points):
     with pytest.raises(ValueError):
         common.filter_bounds(points, [0, 1, 2])
+
+
+def test_bbox_edges_follow_the_projection():
+    """A wide box keeps points near its edges when the data is projected."""
+    data = gpd.GeoDataFrame(
+        {"name": ["inside", "outside"]},
+        geometry=[Point(-95, 30.1), Point(-95, 45.1)],
+        crs="EPSG:4326",
+    ).to_crs("EPSG:5070")
+    bbox = gpd.GeoDataFrame(geometry=[box(-120, 30, -70, 45)], crs="EPSG:4326")
+
+    assert common.filter_bounds(data, bbox)["name"].tolist() == ["inside"]

@@ -9732,7 +9732,9 @@ def filter_bounds(data, bbox, within=False, align=True, **kwargs: Any) -> Any:
 
     Args:
         data (str | GeoDataFrame): The input data to filter. Can be a file path or a GeoDataFrame.
-        bbox (list | GeoDataFrame): The bounding box to filter by. Can be a list of 4 coordinates or a file path or a GeoDataFrame.
+        bbox (list | tuple | str | GeoDataFrame | GeoSeries): The bounding box to filter by. Can be a sequence of 4 coordinates
+            in the CRS of the data, a file path, a GeoDataFrame, or a GeoSeries. A bounding box with a different CRS is
+            converted to the CRS of the data.
         within (bool, optional): Whether to filter by the bounding box or the bounding box's interior. Defaults to False.
         align (bool, optional): If True, automatically aligns GeoSeries based on their indices. If False, the order of elements is preserved.
 
@@ -9754,7 +9756,13 @@ def filter_bounds(data, bbox, within=False, align=True, **kwargs: Any) -> Any:
         # The coordinates are in the CRS of the data
         bbox = bbox_to_gdf(bbox, crs=data.crs)
 
-    if data.crs is not None and bbox.crs is not None:
+    if data.crs is not None and bbox.crs is not None and bbox.crs != data.crs:
+        # Straight edges can become curves in another CRS, so add vertices first
+        minx, miny, maxx, maxy = bbox.total_bounds
+        size = max(maxx - minx, maxy - miny)
+        bbox = bbox.geometry
+        if size > 0:
+            bbox = bbox.segmentize(size / 100)
         bbox = bbox.to_crs(data.crs)
 
     if within:
