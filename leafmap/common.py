@@ -18617,7 +18617,8 @@ def connect_points_as_line(
         sort_column (Optional[str]): Column name to sort the points by (e.g., 'timestamp').
                                      If None, the index is used for sorting. Defaults to None.
         crs (str): The coordinate reference system (CRS) for the resulting GeoDataFrame.
-                   Defaults to "EPSG:4326".
+                   Points in another CRS are converted to it. Points without a CRS are
+                   assumed to be in it already. Defaults to "EPSG:4326".
         single_line (bool): If True, generates a single LineString connecting all points.
                             If False, generates multiple LineStrings, each connecting two consecutive points.
                             Defaults to True.
@@ -18635,6 +18636,13 @@ def connect_points_as_line(
 
     # Sort the GeoDataFrame by the specified column or by index if None
     gdf_sorted = gdf.sort_values(by=sort_column) if sort_column else gdf.sort_index()
+    # Without a source or target CRS there is nothing to convert
+    if (
+        crs is not None
+        and isinstance(gdf_sorted, (gpd.GeoDataFrame, gpd.GeoSeries))
+        and gdf_sorted.crs is not None
+    ):
+        gdf_sorted = gdf_sorted.to_crs(crs)
 
     if single_line:
         # Create a single LineString connecting all points
