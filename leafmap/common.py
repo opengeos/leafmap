@@ -12379,6 +12379,10 @@ def array_to_image(
     # Convert the array to the best dtype
     array = array.astype(dtype)
 
+    if colormap:
+        # get_image_colormap() returns string keys, but rasterio needs integers.
+        colormap = {int(k): v for k, v in colormap.items()}
+
     # Define the GeoTIFF metadata
     metadata = {
         "driver": driver,

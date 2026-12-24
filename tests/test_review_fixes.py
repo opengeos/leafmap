@@ -112,6 +112,27 @@ class TestCommonFixes(unittest.TestCase):
             with rasterio.open(out) as src:
                 self.assertEqual(src.dtypes[0], "uint8")
 
+    def test_array_to_image_file_accepts_string_colormap_keys(self):
+        """get_image_colormap() returns string keys, which must work on output."""
+        import rasterio
+
+        arr = np.array([[0, 1], [2, 3]], dtype=np.uint8)
+        colormap = {"1": (255, 0, 0, 255), "2": (0, 255, 0, 255)}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "classes.tif")
+            common.array_to_image(
+                arr,
+                output=out,
+                cellsize=1,
+                crs="EPSG:4326",
+                transform=(1, 0, 0, 0, -1, 0),
+                colormap=colormap,
+            )
+            with rasterio.open(out) as src:
+                written = src.colormap(1)
+        self.assertEqual(written[1], (255, 0, 0, 255))
+        self.assertEqual(written[2], (0, 255, 0, 255))
+
     def test_array_to_image_keeps_float(self):
         """Float data in [-1, 1] must not be truncated to integers."""
         import rasterio
