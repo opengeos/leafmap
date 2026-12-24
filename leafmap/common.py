@@ -4236,9 +4236,11 @@ def geojson_to_df(in_geojson, encoding="utf-8", drop_geometry=True):
         data = in_geojson
 
     df = pd.json_normalize(data["features"])
-    df.columns = [col.replace("properties.", "") for col in df.columns]
     if drop_geometry:
-        df = df[df.columns.drop(list(df.filter(regex="geometry")))]
+        df = df.drop(
+            columns=[c for c in df if c == "geometry" or c.startswith("geometry.")]
+        )
+    df.columns = [col.removeprefix("properties.") for col in df.columns]
     return df
 
 
