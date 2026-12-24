@@ -1,6 +1,7 @@
 """Tests for create_lines_from_points."""
 
 import geopandas as gpd
+import numpy as np
 import pytest
 from shapely.geometry import Point
 
@@ -85,3 +86,15 @@ def test_unknown_column_raises():
     points = _points([1], [(0, 0)])
     with pytest.raises(KeyError, match="name"):
         create_lines_from_points(points, points, col="name")
+
+
+def test_dict_features_with_nan_id_or_no_geometry_member_are_skipped():
+    """Skip NaN ids, even the same NaN object, and absent geometry members."""
+    src = _points([1, 2, 3], [(0, 0), (5, 5), (6, 6)]).__geo_interface__
+    dst = _points([1, 2, 3], [(1, 0), (8, 8), (9, 9)]).__geo_interface__
+    for collection in (src, dst):
+        collection["features"][1]["properties"]["id"] = np.nan
+        del collection["features"][2]["geometry"]
+
+    lines = create_lines_from_points(src, dst, return_gdf=True)
+    assert list(lines["id"]) == [1]

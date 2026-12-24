@@ -19817,7 +19817,7 @@ def create_lines_from_points(
             properties = feature.get("properties") or {}
             # A property wins over the feature "id", which holds the GeoDataFrame index
             value = properties[col] if col in properties else feature.get(col)
-            if value is not None and feature["geometry"] is not None:
+            if not pd.isna(value) and feature.get("geometry") is not None:
                 yield value, feature
 
     # Build a lookup from col value to coordinates in dst_points
