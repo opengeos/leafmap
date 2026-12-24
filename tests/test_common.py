@@ -339,8 +339,9 @@ class TestCommon(unittest.TestCase):
             [(10, 50), (11, 51), (12, 52)],
         )
 
-        # Neither is there with crs=None or a plain DataFrame, which has no crs.
-        frame = pandas.DataFrame({"geometry": list(points.geometry)})
+        # Neither is there with crs=None or a plain DataFrame, even if it has a
+        # column named crs.
+        frame = pandas.DataFrame({"geometry": list(points.geometry), "crs": "x"})
         for result in (
             connect_points_as_line(points, crs=None),
             connect_points_as_line(frame),
