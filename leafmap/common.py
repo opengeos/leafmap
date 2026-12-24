@@ -7502,6 +7502,10 @@ def get_geometry_coords(row, geom, coord_type, shape_type, mercator=False):
     :param: (str) shape_type
     """
 
+    if row[geom] is None:
+        # Points have one value per row, other types a list of vertices.
+        return float("nan") if "point" in shape_type.lower() else []
+
     # Parse the exterior of the coordinate
     if shape_type.lower() in [
         "polygon",
@@ -7511,11 +7515,11 @@ def get_geometry_coords(row, geom, coord_type, shape_type, mercator=False):
     ]:
         # Bokeh separates the parts of a geometry by NaN
         geometry = row[geom]
-        if geometry is None:
-            return []
         is_polygon = "polygon" in shape_type.lower()
+        # A GeometryCollection is not unpacked, so it is rejected below.
+        is_multi = geometry.geom_type.startswith("Multi")
         coords = []
-        for part in getattr(geometry, "geoms", [geometry]):
+        for part in geometry.geoms if is_multi else [geometry]:
             line = part.exterior if is_polygon else part
             if coord_type == "x":
                 part_coords = list(line.coords.xy[0])
@@ -7562,7 +7566,9 @@ def gdf_to_bokeh(gdf):
     """
     from bokeh.plotting import ColumnDataSource
 
-    shape_type = gdf_geom_type(gdf)
+    # The first row that has a geometry decides the type of the whole table.
+    present = gdf[gdf["geometry"].notna()]
+    shape_type = gdf_geom_type(present if len(present) else gdf) or "Polygon"
 
     gdf_new = gdf.drop("geometry", axis=1).copy()
     gdf_new["x"] = gdf.apply(
