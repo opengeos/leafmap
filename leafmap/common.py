@@ -14679,6 +14679,8 @@ def blend_images(
     except ImportError:
         raise ImportError("The blend_images function requires the OpenCV library.")
 
+    source = None
+
     # Resize the images to have the same dimensions
     if isinstance(img1, str):
         if img1.startswith("http"):
@@ -14687,7 +14689,7 @@ def blend_images(
         if not os.path.exists(img1):
             raise ValueError(f"Input path {img1} does not exist.")
 
-        img1 = cv2.imread(img1)
+        img1 = cv2.cvtColor(cv2.imread(img1), cv2.COLOR_BGR2RGB)
 
     if isinstance(img2, str):
         if img2.startswith("http"):
@@ -14696,7 +14698,8 @@ def blend_images(
         if not os.path.exists(img2):
             raise ValueError(f"Input path {img2} does not exist.")
 
-        img2 = cv2.imread(img2)
+        source = img2
+        img2 = cv2.cvtColor(cv2.imread(img2), cv2.COLOR_BGR2RGB)
 
     if img1.dtype == np.float32:
         img1 = (img1 * 255).astype(np.uint8)
@@ -14714,7 +14717,10 @@ def blend_images(
     blend_img = cv2.addWeighted(img1, alpha, img2, beta, 0, **kwargs)
 
     if output:
-        array_to_image(blend_img, output, img2)
+        if source is not None:
+            array_to_image(blend_img, output, source, transpose=False)
+        else:
+            numpy_to_image(blend_img, output, transpose=False)
 
     if show:
         plt.figure(figsize=figsize)
