@@ -344,7 +344,9 @@ class Map:
         source = GeoJSONDataSource(geojson=gdf_new.to_json())
 
         if geom_type in ["Point", "MultiPoint"]:
-            self.figure.circle(x="x", y="y", source=source, **kwargs)
+            # Since Bokeh 3.4, circle() needs a radius (in meters on this map)
+            draw = self.figure.circle if "radius" in kwargs else self.figure.scatter
+            draw(x="x", y="y", source=source, **kwargs)
         elif geom_type in ["LineString", "MultiLineString"]:
             self.figure.multi_line(xs="xs", ys="ys", source=source, **kwargs)
         elif geom_type in ["Polygon", "MultiPolygon"]:
