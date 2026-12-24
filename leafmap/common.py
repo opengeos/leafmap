@@ -1003,7 +1003,7 @@ def csv_to_geojson(
         out_geojson (str): The file path to the exported GeoJSON. Default to None.
         latitude (str, optional): The name of the column containing latitude coordinates. Defaults to "latitude".
         longitude (str, optional): The name of the column containing longitude coordinates. Defaults to "longitude".
-        encoding (str, optional): The encoding of characters. Defaults to "utf-8".
+        encoding (str, optional): The encoding of the input CSV and of the exported GeoJSON. Defaults to "utf-8".
 
     """
 
@@ -1051,22 +1051,19 @@ def csv_to_gdf(
 
     check_package(name="geopandas", URL="https://geopandas.org")
 
+    import tempfile
+
     import geopandas as gpd
     import pandas as pd
     from shapely import wkt
 
-    out_dir = os.getcwd()
-
     if geometry is None:
-        out_geojson = os.path.join(out_dir, random_string() + ".geojson")
         df = pd.read_csv(github_raw_url(in_csv), encoding=encoding)
-        try:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            out_geojson = os.path.join(tmp_dir, "points.geojson")
             # GeoPandas expects UTF-8, whatever the encoding of the CSV.
             df_to_geojson(df, out_geojson, latitude, longitude, encoding="utf-8")
             gdf = gpd.read_file(out_geojson)
-        finally:
-            if os.path.exists(out_geojson):
-                os.remove(out_geojson)
         # GeoJSON is always read back as EPSG:4326, but the coordinates are the
         # raw column values, so label them with the requested CRS.
         if crs is not None:

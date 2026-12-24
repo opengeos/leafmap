@@ -70,6 +70,23 @@ class TestCommon(unittest.TestCase):
             gdf = csv_to_gdf(in_csv, encoding="utf-16")
         self.assertEqual(gdf["name"][0], "Málaga")
 
+    def test_csv_to_gdf_keeps_existing_files(self):
+        """A failed conversion must not delete files in the working directory."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            in_csv = os.path.join(tmp_dir, "points.csv")
+            with open(in_csv, "w", encoding="utf-8") as f:
+                f.write("name,y,x\nA,36.72,-4.42\n")
+            existing = os.path.join(tmp_dir, "abc.geojson")
+            with open(existing, "w", encoding="utf-8") as f:
+                f.write("{}")
+            with (
+                patch("leafmap.common.random_string", return_value="abc"),
+                patch("leafmap.common.os.getcwd", return_value=tmp_dir),
+                self.assertRaises(KeyError),
+            ):
+                csv_to_gdf(in_csv)
+            self.assertTrue(os.path.exists(existing))
+
     def test_csv_to_df(self):
         self.assertIsInstance(csv_to_df(self.in_csv), pandas.DataFrame)
 
