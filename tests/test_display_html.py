@@ -1,6 +1,7 @@
 """Tests for showing HTML in a notebook."""
 
-import importlib
+import importlib.util
+import os
 import sys
 import types
 from html.parser import HTMLParser
@@ -61,9 +62,11 @@ def test_kepler_static_map(iframe, monkeypatch, tmp_path):
     monkeypatch.setitem(
         sys.modules, "keplergl", types.SimpleNamespace(KeplerGl=KeplerGl)
     )
-    monkeypatch.delitem(sys.modules, "leafmap.kepler", raising=False)
-    kepler = importlib.import_module("leafmap.kepler")
-    monkeypatch.delitem(sys.modules, "leafmap.kepler")
+    # Load a separate copy, so that no other test gets the stand-in
+    path = os.path.join(os.path.dirname(common.__file__), "kepler.py")
+    spec = importlib.util.spec_from_file_location("leafmap._kepler_copy", path)
+    kepler = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(kepler)
 
     m = kepler.Map.__new__(kepler.Map)
     m.static_map(out_file=str(tmp_path / "kepler.html"))
