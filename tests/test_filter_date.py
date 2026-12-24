@@ -1,0 +1,44 @@
+"""Tests for filter_date and disjoint."""
+
+import geopandas as gpd
+import pandas as pd
+import pytest
+from shapely.geometry import Point
+
+from leafmap import common
+
+
+@pytest.fixture
+def points():
+    return gpd.GeoDataFrame(
+        {"date": ["2023-01-01", "2023-06-01"]},
+        geometry=[Point(0, 0), Point(1, 1)],
+        crs="EPSG:4326",
+    )
+
+
+def test_filter_date_leaves_the_data_alone(points):
+    result = common.filter_date(points, "2023-02-01", "2023-12-31")
+
+    assert result["date"].tolist() == ["2023-06-01"]
+    assert list(result.columns) == ["date", "geometry"]
+    assert list(points.columns) == ["date", "geometry"]
+
+
+@pytest.mark.parametrize("tz", [None, "UTC"])
+def test_filter_date_without_end_includes_today(tz):
+    now = pd.Timestamp.now(tz=tz)
+    ages = {"a day": "1D", "a minute": "1min", "tomorrow": "-1D"}
+    df = pd.DataFrame(
+        {"age": list(ages), "date": [now - pd.Timedelta(age) for age in ages.values()]}
+    )
+
+    assert common.filter_date(df)["age"].tolist() == ["a day", "a minute"]
+
+
+def test_disjoint_leaves_the_data_alone(points):
+    result = common.disjoint(points, points.iloc[[0]])
+
+    assert result["date"].tolist() == ["2023-06-01"]
+    assert list(result.columns) == ["date", "geometry"]
+    assert list(points.columns) == ["date", "geometry"]
