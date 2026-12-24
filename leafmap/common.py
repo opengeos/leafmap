@@ -7503,42 +7503,28 @@ def get_geometry_coords(row, geom, coord_type, shape_type, mercator=False):
     """
 
     # Parse the exterior of the coordinate
-    if shape_type.lower() in ["polygon", "multipolygon"]:
-        polygon = row[geom]
-        if polygon.geom_type == "MultiPolygon":
-            polygon = polygon.geoms[0]
-        exterior = polygon.exterior
-        if coord_type == "x":
-            # Get the x coordinates of the exterior
-            coords = list(exterior.coords.xy[0])
-            if mercator:
-                coords = [lnglat_to_meters(x, 0)[0] for x in coords]
-            return coords
-
-        elif coord_type == "y":
-            # Get the y coordinates of the exterior
-            coords = list(exterior.coords.xy[1])
-            if mercator:
-                coords = [lnglat_to_meters(0, y)[1] for y in coords]
-            return coords
-
-    elif shape_type.lower() in ["linestring", "multilinestring"]:
-        line = row[geom]
-        parts = line.geoms if line.geom_type == "MultiLineString" else [line]
+    if shape_type.lower() in [
+        "polygon",
+        "multipolygon",
+        "linestring",
+        "multilinestring",
+    ]:
+        # Bokeh separates the parts of a geometry by NaN
+        geometry = row[geom]
         coords = []
-        for part in parts:
+        for part in getattr(geometry, "geoms", [geometry]):
+            line = part.exterior if part.geom_type == "Polygon" else part
             if coord_type == "x":
-                part_coords = list(part.coords.xy[0])
+                part_coords = list(line.coords.xy[0])
                 if mercator:
                     part_coords = [lnglat_to_meters(x, 0)[0] for x in part_coords]
             elif coord_type == "y":
-                part_coords = list(part.coords.xy[1])
+                part_coords = list(line.coords.xy[1])
                 if mercator:
                     part_coords = [lnglat_to_meters(0, y)[1] for y in part_coords]
             else:
                 return None
             if coords:
-                # NaN breaks the line in bokeh so disjoint parts are not joined.
                 coords.append(float("nan"))
             coords.extend(part_coords)
         return coords
