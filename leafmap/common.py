@@ -19773,7 +19773,8 @@ def create_lines_from_points(
         return_gdf (bool): If True, returns a GeoDataFrame instead of a dictionary. Defaults to False.
 
     Returns:
-        A GeoJSON FeatureCollection containing LineString features.
+        A GeoJSON FeatureCollection containing LineString features. It has no
+        features if no points match.
     """
     import geopandas as gpd
     from pyproj import Geod
@@ -19788,23 +19789,23 @@ def create_lines_from_points(
             points = points.__geo_interface__
         return points
 
-    # A property wins over the feature "id", which holds the GeoDataFrame index
-    def match_key(feature):
-        properties = feature.get("properties") or {}
-        return properties[col] if col in properties else feature[col]
-
-    src_points = to_geojson(src_points)
-    dst_points = to_geojson(dst_points)
+    # Features without a match value or a geometry cannot be paired
+    def matchable(points):
+        for feature in to_geojson(points)["features"]:
+            properties = feature.get("properties") or {}
+            # A property wins over the feature "id", which holds the GeoDataFrame index
+            value = properties[col] if col in properties else feature[col]
+            if value is not None and feature["geometry"] is not None:
+                yield value, feature
 
     # Build a lookup from col value to coordinates in dst_points
     dst_lookup = {
-        match_key(feature): feature["geometry"]["coordinates"]
-        for feature in dst_points["features"]
+        value: feature["geometry"]["coordinates"]
+        for value, feature in matchable(dst_points)
     }
 
     lines = []
-    for feature in src_points["features"]:
-        match_value = match_key(feature)
+    for match_value, feature in matchable(src_points):
         coords1 = feature["geometry"]["coordinates"]
         coords2 = dst_lookup.get(match_value)
 
@@ -19816,7 +19817,11 @@ def create_lines_from_points(
             }
             lines.append(line)
 
-    gdf = gpd.GeoDataFrame.from_features(lines, crs="EPSG:4326")
+    if lines:
+        gdf = gpd.GeoDataFrame.from_features(lines, crs="EPSG:4326")
+    else:
+        # from_features() creates no geometry column for an empty list
+        gdf = gpd.GeoDataFrame({col: []}, geometry=[], crs="EPSG:4326")
     if distance_col:
         geod = Geod(ellps="WGS84")
         lengths = [geod.geometry_length(line) for line in gdf.geometry]
@@ -19824,8 +19829,10 @@ def create_lines_from_points(
 
     if return_gdf:
         return gdf
-    else:
-        return gdf.__geo_interface__
+    if gdf.empty:
+        # An empty GeoDataFrame has a NaN bounding box, which is invalid in JSON
+        return {"type": "FeatureCollection", "features": []}
+    return gdf.__geo_interface__
 
 
 def s3_to_https(s3_url: str, region: str = "af-south-1") -> str:

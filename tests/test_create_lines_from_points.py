@@ -43,3 +43,26 @@ def test_projected_input_gives_longitude_latitude_lines():
     coords = [v for xy in lines.geometry.iloc[0].coords for v in xy]
     assert coords == pytest.approx([10, 60, 11, 60])
     assert lines["distance"].iloc[0] == pytest.approx(55799.47, abs=0.01)
+
+
+def test_no_matching_points_gives_an_empty_result():
+    src = _points([1], [(0, 0)])
+    dst = _points([2], [(1, 0)])
+
+    lines = create_lines_from_points(src, dst, return_gdf=True)
+    assert len(lines) == 0
+    assert lines.crs == "EPSG:4326"
+    assert {"id", "distance", "geometry"} <= set(lines.columns)
+
+    geojson = create_lines_from_points(src, dst)
+    assert geojson == {"type": "FeatureCollection", "features": []}
+
+
+def test_points_without_an_id_or_a_geometry_are_skipped():
+    src = _points([1, None, 3, 4], [(0, 0), (5, 5), (6, 6), (7, 7)])
+    dst = _points([1, None, 3, 4], [(1, 0), (8, 8), (9, 9), (9, 0)])
+    src.loc[2, "geometry"] = None
+    dst.loc[3, "geometry"] = None
+
+    lines = create_lines_from_points(src, dst, return_gdf=True)
+    assert list(lines["id"]) == [1]
