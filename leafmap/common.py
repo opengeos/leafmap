@@ -14659,8 +14659,8 @@ def blend_images(
     Blends two images together using the addWeighted function from the OpenCV library.
 
     Args:
-        img1 (numpy.ndarray): The first input image on top represented as a NumPy array.
-        img2 (numpy.ndarray): The second input image at the bottom represented as a NumPy array.
+        img1 (str | numpy.ndarray): The first input image on top, as a file path, a URL, or a NumPy array in RGB order.
+        img2 (str | numpy.ndarray): The second input image at the bottom, as a file path, a URL, or a NumPy array in RGB order.
         alpha (float): The weighting factor for the first image in the blend. By default, this is set to 0.5.
         output (str, optional): The path to the output image. Defaults to False.
         show (bool, optional): Whether to display the blended image. Defaults to True.
@@ -14669,7 +14669,7 @@ def blend_images(
         **kwargs (Any): Additional keyword arguments to pass to the cv2.addWeighted() function.
 
     Returns:
-        The blended image as a NumPy array.
+        The blended image as a NumPy array in RGB order.
     """
     import matplotlib.pyplot as plt
     import numpy as np
@@ -14678,6 +14678,23 @@ def blend_images(
         import cv2
     except ImportError:
         raise ImportError("The blend_images function requires the OpenCV library.")
+
+    def read_rgb(path):
+        """Read an image file as an RGB array.
+
+        Args:
+            path (str): The path to the image file.
+
+        Returns:
+            The image as a NumPy array in RGB order.
+
+        Raises:
+            ValueError: If OpenCV cannot read the file.
+        """
+        image = cv2.imread(path)
+        if image is None:
+            raise ValueError(f"OpenCV could not read the image {path}.")
+        return cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
 
     source = None
 
@@ -14689,7 +14706,7 @@ def blend_images(
         if not os.path.exists(img1):
             raise ValueError(f"Input path {img1} does not exist.")
 
-        img1 = cv2.cvtColor(cv2.imread(img1), cv2.COLOR_BGR2RGB)
+        img1 = read_rgb(img1)
 
     if isinstance(img2, str):
         if img2.startswith("http"):
@@ -14699,7 +14716,7 @@ def blend_images(
             raise ValueError(f"Input path {img2} does not exist.")
 
         source = img2
-        img2 = cv2.cvtColor(cv2.imread(img2), cv2.COLOR_BGR2RGB)
+        img2 = read_rgb(img2)
 
     if img1.dtype == np.float32:
         img1 = (img1 * 255).astype(np.uint8)
@@ -14718,9 +14735,23 @@ def blend_images(
 
     if output:
         if source is not None:
-            array_to_image(blend_img, output, source, transpose=False)
+            # Set the dtype so that a nearly black blend is not saved as float32
+            dtype = "uint8" if blend_img.dtype == np.uint8 else None
+            array_to_image(blend_img, output, source, dtype=dtype, transpose=False)
         else:
-            numpy_to_image(blend_img, output, transpose=False)
+            image = blend_img
+            if np.issubdtype(image.dtype, np.floating):
+                # Avoid the min-max stretch that numpy_to_image applies to floats
+                scale = 255 if image.max() <= 1 else 1
+                image = np.clip(np.rint(image * scale), 0, 255).astype(np.uint8)
+            # numpy_to_image drops the alpha channel unless the bands are given
+            keep_alpha = (
+                image.ndim == 3
+                and image.shape[2] == 4
+                and str(output).lower().endswith(".png")
+            )
+            bands = [0, 1, 2, 3] if keep_alpha else None
+            numpy_to_image(image, output, transpose=False, bands=bands)
 
     if show:
         plt.figure(figsize=figsize)
