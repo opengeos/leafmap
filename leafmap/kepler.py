@@ -426,7 +426,7 @@ class Map(keplergl.KeplerGl):
             output = widgets.Output()
             with output:
                 self.save_to_html(file_name=out_file, read_only=read_only)
-            common.display_html(src=out_file, width=width, height=height)
+            common.display_html(out_file, width=width, height=height)
         else:
             raise TypeError("The provided map is not a kepler.gl map.")
 
