@@ -4,6 +4,7 @@ import csv
 import inspect
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -2782,19 +2783,21 @@ def basemap_xyz_tiles() -> Dict[str, Any]:
 
 
 def to_hex_colors(colors):
-    """Adds # to a list of hex color codes.
+    """Adds # to the hex color codes in a list of colors.
 
     Args:
-        colors (list): A list of hex color codes.
+        colors (list): A list of hex color codes or color names. Names are kept, also
+            those with six letters such as "yellow".
 
     Returns:
-        A list of hex color codes prefixed with #.
+        A list of colors with the hex color codes prefixed with #.
     """
-    result = all([len(color.strip()) == 6 for color in colors])
-    if result:
-        return ["#" + color.strip() for color in colors]
-    else:
-        return colors
+    result = []
+    for color in colors:
+        code = color.strip()
+        is_hex = re.fullmatch("[0-9a-fA-F]{6}", code)
+        result.append("#" + code if is_hex else color)
+    return result
 
 
 def get_census_dict(reset=False):

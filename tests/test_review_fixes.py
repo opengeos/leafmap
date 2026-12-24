@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 from shapely.geometry import LineString, MultiLineString, Point, Polygon
 
-from leafmap import common
+from leafmap import colormaps, common
 
 
 class TestCommonFixes(unittest.TestCase):
@@ -171,6 +171,35 @@ class TestCommonFixes(unittest.TestCase):
             )
             with rasterio.open(out) as src:
                 self.assertEqual(src.dtypes[0], "uint8")
+
+    def test_to_hex_colors(self):
+        """Only hex codes get a "#", also if a color name has six letters."""
+        for colors, expected in (
+            (["ff0000", " 00FF00 "], ["#ff0000", "#00FF00"]),
+            (["yellow", "orange"], ["yellow", "orange"]),
+            (["ff0000", "yellow", "#0000ff"], ["#ff0000", "yellow", "#0000ff"]),
+            ([], []),
+        ):
+            with self.subTest(colors=colors):
+                self.assertEqual(common.to_hex_colors(colors), expected)
+
+    def test_colorbar_with_six_letter_color_names(self):
+        """The colorbar functions accept names like "yellow" and "orange"."""
+        import matplotlib.pyplot as plt
+
+        import leafmap.foliumap as foliumap
+        import leafmap.leafmap as ipyleafletmap
+
+        for colors in (["yellow", "orange"], ["ffff00", "orange"]):
+            for module in (foliumap, ipyleafletmap):
+                with self.subTest(colors=colors, module=module.__name__):
+                    module.Map().add_colorbar(colors=colors, vmin=0, vmax=1)
+            with self.subTest(colors=colors, function="create_colormap"):
+                plt.close(colormaps.create_colormap(colors=colors))
+
+        # RGB tuples are not changed
+        for module in (foliumap, ipyleafletmap):
+            module.Map().add_colorbar(colors=[(255, 0, 0), (0, 0, 255)])
 
     def test_array_to_image_file_accepts_string_colormap_keys(self):
         """get_image_colormap() returns string keys, which must work on output."""

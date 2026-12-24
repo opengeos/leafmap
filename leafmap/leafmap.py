@@ -2734,8 +2734,8 @@ class Map(ipyleaflet.Map):
                 print("The provided color list is invalid.")
                 raise Exception(e)
 
-        if all(len(color) == 6 for color in colors):
-            colors = ["#" + color for color in colors]
+        if all(isinstance(color, str) for color in colors):
+            colors = common.to_hex_colors(colors)
 
         colormap = LinearColormap(
             colors=colors, index=index, vmin=vmin, vmax=vmax, caption=caption
