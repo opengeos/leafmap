@@ -6055,6 +6055,7 @@ def classify(
             'JenksCaspallSampled', 'MaxP', 'MaximumBreaks',
             'NaturalBreaks', 'Quantiles', 'Percentiles', 'StdMean',
             'UserDefined'). Arguments can be passed in classification_kwds.
+            Ignored if column is categorical, where each category is its own class.
         k (int, optional): Number of classes (ignored if scheme is None or if column is categorical). Default to 5.
         legend_kwds (dict, optional): Keyword arguments to pass to :func:`matplotlib.pyplot.legend` or `matplotlib.pyplot.colorbar`. Defaults to None.
             Keyword arguments to pass to :func:`matplotlib.pyplot.legend` or
@@ -6069,7 +6070,7 @@ def classify(
             interval : boolean (default False)
                 An option to control brackets from mapclassify legend.
                 If True, open/closed interval brackets are shown in the legend.
-        classification_kwds (dict, optional): Keyword arguments to pass to mapclassify. Defaults to None.
+        classification_kwds (dict, optional): Keyword arguments to pass to mapclassify (ignored if column is categorical). Defaults to None.
 
     Returns:
         A pandas dataframe with the classification applied and a legend dictionary.
