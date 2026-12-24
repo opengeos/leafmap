@@ -9746,12 +9746,16 @@ def filter_bounds(data, bbox, within=False, align=True, **kwargs: Any) -> Any:
     elif not isinstance(data, (gpd.GeoDataFrame, gpd.GeoSeries)):
         raise TypeError("data must be a file path or a GeoDataFrame or GeoSeries")
 
-    if isinstance(bbox, list):
+    if isinstance(bbox, str):
+        bbox = gpd.read_file(bbox, **kwargs)
+    elif not isinstance(bbox, (gpd.GeoDataFrame, gpd.GeoSeries)):
         if len(bbox) != 4:
             raise ValueError("bbox must be a list of 4 coordinates")
-        bbox = bbox_to_gdf(bbox)
-    elif isinstance(bbox, str):
-        bbox = gpd.read_file(bbox, **kwargs)
+        # The coordinates are in the CRS of the data
+        bbox = bbox_to_gdf(bbox, crs=data.crs)
+
+    if data.crs is not None and bbox.crs is not None:
+        bbox = bbox.to_crs(data.crs)
 
     if within:
         result = data[data.within(bbox.union_all(), align=align)]
