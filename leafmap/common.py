@@ -7511,9 +7511,12 @@ def get_geometry_coords(row, geom, coord_type, shape_type, mercator=False):
     ]:
         # Bokeh separates the parts of a geometry by NaN
         geometry = row[geom]
+        if geometry is None:
+            return []
+        is_polygon = "polygon" in shape_type.lower()
         coords = []
         for part in getattr(geometry, "geoms", [geometry]):
-            line = part.exterior if part.geom_type == "Polygon" else part
+            line = part.exterior if is_polygon else part
             if coord_type == "x":
                 part_coords = list(line.coords.xy[0])
                 if mercator:
