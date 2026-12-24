@@ -154,6 +154,22 @@ class TestCommonFixes(unittest.TestCase):
                     self.assertEqual(src.dtypes[0], "uint8")
                     self.assertEqual(src.colormap(1)[1], (255, 0, 0, 255))
 
+    def test_array_to_image_memory_mask_with_colormap(self):
+        """In memory, a 0/1 mask with a colormap is integer, fractions stay float."""
+        mask = np.array([[0, 1], [1, 0]])
+        for arr, dtype in ((mask, "uint8"), (mask * 0.5, "float32")):
+            with common.array_to_image(
+                arr,
+                cellsize=1,
+                crs="EPSG:4326",
+                driver="GTiff",
+                colormap={"1": (255, 0, 0, 255)},
+            ) as src:
+                self.assertEqual(src.dtypes[0], dtype)
+                np.testing.assert_array_equal(src.read(1), arr)
+                if dtype == "uint8":
+                    self.assertEqual(src.colormap(1)[1], (255, 0, 0, 255))
+
     def test_array_to_image_keeps_float(self):
         """Float data in [-1, 1] must not be truncated to integers."""
         import rasterio
