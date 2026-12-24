@@ -525,6 +525,9 @@ def display_html(
     """
     Displays an HTML file or HTML string in a Jupyter Notebook.
 
+    The iframe is not sandboxed, so scripts in the HTML can access the notebook
+    page. Only display HTML from a source you trust.
+
     Args:
         html (Union[str, bytes]): Path to an HTML file or an HTML string.
         width (str, optional): Width of the displayed iframe. Default is '100%'.
@@ -533,14 +536,16 @@ def display_html(
     Returns:
         None
     """
+    from html import escape
+
     from IPython.display import IFrame, display
 
-    if isinstance(html, str) and html.startswith("<"):
+    if isinstance(html, str) and html.lstrip().startswith("<"):
         # If the input is an HTML string
         html_content = html
     elif isinstance(html, str):
         # If the input is a file path
-        with open(html, "r") as file:
+        with open(html, "r", encoding="utf-8") as file:
             html_content = file.read()
     elif isinstance(html, bytes):
         # If the input is a byte string
@@ -548,7 +553,9 @@ def display_html(
     else:
         raise ValueError("Invalid input type. Expected a file path or an HTML string.")
 
-    display(IFrame(src=html_content, width=width, height=height))
+    # The content belongs in srcdoc, because src is an address
+    srcdoc = f'srcdoc="{escape(html_content)}"'
+    display(IFrame("about:blank", width=width, height=height, extras=[srcdoc]))
 
 
 def has_transparency(img) -> bool:
