@@ -6014,7 +6014,10 @@ def netcdf_tile_layer(
     if variables is not None and (not set(variables).issubset(allowed_vars)):
         raise ValueError(f"{variables} must be a subset of {allowed_vars}.")
 
-    xds.rio.set_spatial_dims(x_dim=lon, y_dim=lat).rio.to_raster(output)
+    xds = xds.rio.set_spatial_dims(x_dim=lon, y_dim=lat)
+    if xds.rio.crs is None:  # The tile server needs a CRS
+        xds = xds.rio.write_crs("epsg:4326")
+    xds.rio.to_raster(output)
     if variables is None:
         if len(allowed_vars) >= 3:
             band_idx = [1, 2, 3]

@@ -66,3 +66,4 @@ def test_tile_layer_with_another_longitude_name(dataset, tmp_path):
     assert path.read_bytes() == content
     with rasterio.open(output) as src:
         assert src.bounds.left == -225
+        assert src.crs.to_epsg() == 4326
