@@ -14,6 +14,7 @@ import requests
 from pmtiles.tile import MagicNumberNotFound
 
 from leafmap.common import *
+from leafmap.common import delete_shp
 
 
 class TestCommon(unittest.TestCase):
@@ -114,6 +115,37 @@ class TestCommon(unittest.TestCase):
 
     def test_shp_to_gdf(self):
         self.assertIsInstance(shp_to_gdf(self.in_shp), geopandas.GeoDataFrame)
+
+    def test_delete_shp_keeps_other_files(self):
+        keep = ["roads.csv", "roads.gpkg", "roads.old.shp", "roads2.shp"]
+        for name in ("roads.shp", "roads.dbf"):
+            keep.append(os.path.join("backup", name))
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            os.mkdir(os.path.join(tmp_dir, "backup"))
+            gdf = geopandas.GeoDataFrame(
+                geometry=geopandas.points_from_xy([0], [0]), crs=4326
+            )
+            gdf.to_file(os.path.join(tmp_dir, "roads.shp"))
+            for name in keep + ["roads.shp.xml", "roads.sbn"]:
+                open(os.path.join(tmp_dir, name), "w").close()
+
+            delete_shp(os.path.join(tmp_dir, "roads.shp"))
+            left = [
+                os.path.relpath(os.path.join(root, name), tmp_dir)
+                for root, _, names in os.walk(tmp_dir)
+                for name in names
+            ]
+        self.assertEqual(sorted(left), sorted(keep))
+
+    def test_delete_shp_uses_the_last_extension(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            names = ("roads.shp.old.shp", "roads.shp.old.DBF", "roads.old.shp")
+            for name in names:
+                open(os.path.join(tmp_dir, name), "w").close()
+
+            delete_shp(os.path.join(tmp_dir, "roads.shp.old.shp"))
+
+            self.assertEqual(os.listdir(tmp_dir), ["roads.old.shp"])
 
     def test_shp_to_geojson(self):
         self.assertIsInstance(shp_to_geojson(self.in_shp), dict)
