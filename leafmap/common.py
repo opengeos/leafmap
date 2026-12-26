@@ -5859,12 +5859,12 @@ def netcdf_to_tif(
         raise FileNotFoundError(f"{filename} does not exist.")
 
     if output is None:
-        ext = os.path.splitext(filename)[1].lower()
-        if ext not in [".nc", ".nc4"]:
+        root, ext = os.path.splitext(filename)
+        if ext.lower() not in [".nc", ".nc4"]:
             raise TypeError(
                 "The output file must be a netCDF with extension .nc or .nc4."
             )
-        output = filename.replace(ext, ".tif")
+        output = root + ".tif"
     else:
         output = check_file_path(output)
 
@@ -5875,7 +5875,7 @@ def netcdf_to_tif(
         xds = xds.isel(time=time, drop=True)
 
     if lev in coords:
-        xds = xds.isel(lev=level_index, drop=True)
+        xds = xds.isel({lev: level_index}, drop=True)
 
     if shift_lon:
         xds.coords[lon] = (xds.coords[lon] + 180) % 360 - 180
@@ -5994,13 +5994,13 @@ def netcdf_tile_layer(
     if not os.path.exists(filename):
         raise FileNotFoundError(f"{filename} does not exist.")
 
-    output = filename.replace(".nc", ".tif")
+    output = os.path.splitext(filename)[0] + ".tif"
 
     xds = xr.open_dataset(filename, **kwargs)
 
     if shift_lon:
         xds.coords[lon] = (xds.coords[lon] + 180) % 360 - 180
-        xds = xds.sortby(xds.lon)
+        xds = xds.sortby(xds[lon])
 
     allowed_vars = list(xds.data_vars.keys())
     if isinstance(variables, str):
