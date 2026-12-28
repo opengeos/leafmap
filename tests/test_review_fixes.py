@@ -7,6 +7,7 @@ import math
 import os
 import tempfile
 import unittest
+from pathlib import Path
 
 import geopandas as gpd
 import numpy as np
@@ -303,6 +304,19 @@ class TestCommonFixes(unittest.TestCase):
                                 any(f.endswith(".aux.xml") for f in src.files),
                                 expected[3] == 0,
                             )
+
+    def test_array_to_image_mask_path_output(self):
+        """A transparent mask can be written to a Path."""
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "mask.tiff"
+            common.array_to_image(
+                np.array([[0, 1], [1, 0]]),
+                output=out,
+                cellsize=1,
+                crs="EPSG:4326",
+                colormap={1: (255, 0, 0, 255)},
+            )
+            self.assertTrue((Path(tmp) / "mask.tiff.aux.xml").exists())
 
     def test_array_to_image_memory_mask_with_colormap(self):
         """In memory, a 0/1 mask with a colormap is integer, fractions stay float."""

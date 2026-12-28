@@ -12516,7 +12516,7 @@ def array_to_image(
                 if colormap:
                     dst.write_colormap(i + 1, colormap)
     if color_table_xml:
-        with open(output + ".aux.xml", "w", encoding="utf-8") as f:
+        with open(os.fspath(output) + ".aux.xml", "w", encoding="utf-8") as f:
             f.write(color_table_xml)
     return output
 
