@@ -12079,6 +12079,62 @@ def _float_output_dtype(array, driver, colormap=None):
     return None
 
 
+def _is_uint8_mask(array, colormap, nodata=None):
+    """Checks whether a 0/1 mask with a colormap can be written as uint8.
+
+    Args:
+        array (np.ndarray): The input array, with values from 0 to 1.
+        colormap (dict): The colormap to write.
+        nodata (float, optional): The nodata value to write. Defaults to None.
+
+    Returns:
+        bool: True if there is a colormap and uint8 can store both the array and
+            the nodata value without loss.
+    """
+    if not colormap:
+        return False
+    if nodata is not None and not (0 <= nodata <= 255 and nodata == int(nodata)):
+        return False
+    return np.array_equal(array, array.astype(np.uint8))
+
+
+def _transparent_color_table_xml(array, driver, colormap):
+    """Returns the .aux.xml content that keeps the transparency of a mask.
+
+    The color table of a TIFF has no alpha, so transparent colors become opaque.
+    GDAL prefers the color table of an .aux.xml file next to the TIFF, which has
+    alpha.
+
+    Args:
+        array (np.ndarray): The mask, with the values 0 and 1.
+        driver (str): The GDAL driver used to write the output.
+        colormap (dict): The colormap (value: (R, G, B) or (R, G, B, A)). Values
+            without a color are transparent.
+
+    Returns:
+        str: The XML content, or None if the file does not need it.
+    """
+    if str(driver).upper() not in ("COG", "GTIFF"):
+        return None
+    # GDAL only stores a color table in the TIFF itself for a single band
+    if array.ndim == 3 and array.shape[2] != 1:
+        return None
+
+    colors = {int(k): (*map(int, v), 255)[:4] for k, v in colormap.items()}
+    transparent = (0, 0, 0, 0)
+    if all(colors.get(int(v), transparent)[3] == 255 for v in np.unique(array)):
+        return None
+
+    entries = "".join(
+        '<Entry c1="{}" c2="{}" c3="{}" c4="{}"/>'.format(*colors.get(i, transparent))
+        for i in range(max(1, *colors) + 1)
+    )
+    return (
+        '<PAMDataset><PAMRasterBand band="1"><ColorInterp>Palette</ColorInterp>'
+        f"<ColorTable>{entries}</ColorTable></PAMRasterBand></PAMDataset>"
+    )
+
+
 def array_to_memory_file(
     array,
     source: str = None,
@@ -12171,6 +12227,7 @@ def array_to_memory_file(
 
         kwargs["transform"] = transform
 
+    color_table_xml = None
     if dtype is None:
         dtype = _float_output_dtype(array, driver, colormap)
     if dtype is None:
@@ -12180,8 +12237,9 @@ def array_to_memory_file(
         # Determine the best dtype for the array
         if min_value >= 0 and max_value <= 1:
             # A color table needs integer data, so write a 0/1 mask as integers
-            if colormap and np.array_equal(array, array.astype(np.uint8)):
+            if _is_uint8_mask(array, colormap, kwargs.get("nodata")):
                 dtype = np.uint8
+                color_table_xml = _transparent_color_table_xml(array, driver, colormap)
             else:
                 dtype = np.float32
         elif min_value >= 0 and max_value <= 255:
@@ -12249,6 +12307,11 @@ def array_to_memory_file(
                 dst.write_colormap(i + 1, fixed_colormap)
 
     dst.close()
+    if color_table_xml:
+        mem_dir, mem_name = os.path.split(dst.name)
+        rasterio.MemoryFile(
+            dirname=os.path.basename(mem_dir), filename=mem_name + ".aux.xml"
+        ).write(color_table_xml.encode())
     # Read the dataset from memory
     dataset_reader = rasterio.open(dst.name, mode="r")
 
@@ -12390,6 +12453,7 @@ def array_to_image(
 
         kwargs["transform"] = transform
 
+    color_table_xml = None
     if dtype is None:
         dtype = _float_output_dtype(array, driver, colormap)
     if dtype is None:
@@ -12399,8 +12463,9 @@ def array_to_image(
         # Determine the best dtype for the array
         if min_value >= 0 and max_value <= 1:
             # A color table needs integer data, so write a 0/1 mask as integers
-            if colormap and np.array_equal(array, array.astype(np.uint8)):
+            if _is_uint8_mask(array, colormap, kwargs.get("nodata")):
                 dtype = np.uint8
+                color_table_xml = _transparent_color_table_xml(array, driver, colormap)
             else:
                 dtype = np.float32
         elif min_value >= 0 and max_value <= 255:
@@ -12450,6 +12515,9 @@ def array_to_image(
                 dst.write(array[:, :, i], i + 1)
                 if colormap:
                     dst.write_colormap(i + 1, colormap)
+    if color_table_xml:
+        with open(os.fspath(output) + ".aux.xml", "w", encoding="utf-8") as f:
+            f.write(color_table_xml)
     return output
 
 

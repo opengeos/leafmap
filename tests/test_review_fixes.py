@@ -7,6 +7,7 @@ import math
 import os
 import tempfile
 import unittest
+from pathlib import Path
 
 import geopandas as gpd
 import numpy as np
@@ -238,10 +239,84 @@ class TestCommonFixes(unittest.TestCase):
                     transform=(1, 0, 0, 0, -1, 0),
                     colormap={"1": (255, 0, 0, 255)},
                 )
-                self.assertFalse(os.path.exists(out + ".aux.xml"))
+                # The colors are in the file itself, also without the .aux.xml
+                os.remove(out + ".aux.xml")
                 with rasterio.open(out) as src:
                     self.assertEqual(src.dtypes[0], "uint8")
                     self.assertEqual(src.colormap(1)[1], (255, 0, 0, 255))
+
+    def test_array_to_image_mask_nodata(self):
+        """A mask is only written as uint8 if the nodata value fits."""
+        import rasterio
+
+        mask = np.array([[0, 1], [1, 0]])
+        kwargs = {"cellsize": 1, "crs": "EPSG:4326", "colormap": {1: (255, 0, 0, 255)}}
+        with tempfile.TemporaryDirectory() as tmp:
+            for nodata, dtype in (
+                (-9999, "float32"),
+                (256, "float32"),
+                (0.5, "float32"),
+                (float("nan"), "float32"),
+                (0, "uint8"),
+                (255, "uint8"),
+            ):
+                for name in ("mask.tif", "mask.tiff", None):
+                    out = name and os.path.join(tmp, name)
+                    with self.subTest(nodata=nodata, name=name):
+                        image = common.array_to_image(
+                            mask, output=out, nodata=nodata, **kwargs
+                        )
+                        with rasterio.open(image) if out else image as src:
+                            self.assertEqual(src.dtypes[0], dtype)
+                            np.testing.assert_equal(src.nodata, nodata)
+
+    def test_array_to_image_mask_transparency(self):
+        """Transparent colors of a mask stay transparent, opaque ones opaque."""
+        import rasterio
+
+        mask = np.array([[0, 1], [1, 0]])
+        red = (255, 0, 0, 255)
+        kwargs = {"cellsize": 1, "crs": "EPSG:4326"}
+        with tempfile.TemporaryDirectory() as tmp:
+            # The opaque colormap comes last, so it overwrites the .aux.xml file
+            for colormap, expected in (
+                ({1: red}, (0, 0, 0, 0)),
+                ({"0": (0, 0, 255, 0), "1": red[:3]}, (0, 0, 255, 0)),
+                ({0: (0, 0, 255), 1: red}, (0, 0, 255, 255)),
+            ):
+                for name, driver in (
+                    ("mask.tif", "COG"),
+                    ("mask.tiff", "GTiff"),
+                    (None, "COG"),
+                    (None, "GTiff"),
+                ):
+                    out = name and os.path.join(tmp, name)
+                    with self.subTest(colormap=colormap, name=name, driver=driver):
+                        image = common.array_to_image(
+                            mask, output=out, colormap=colormap, driver=driver, **kwargs
+                        )
+                        with rasterio.open(image) if out else image as src:
+                            self.assertEqual(src.dtypes[0], "uint8")
+                            self.assertIsNone(src.nodata)
+                            self.assertEqual(src.colormap(1)[0], expected)
+                            self.assertEqual(src.colormap(1)[1], red)
+                            self.assertEqual(
+                                any(f.endswith(".aux.xml") for f in src.files),
+                                expected[3] == 0,
+                            )
+
+    def test_array_to_image_mask_path_output(self):
+        """A transparent mask can be written to a Path."""
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "mask.tiff"
+            common.array_to_image(
+                np.array([[0, 1], [1, 0]]),
+                output=out,
+                cellsize=1,
+                crs="EPSG:4326",
+                colormap={1: (255, 0, 0, 255)},
+            )
+            self.assertTrue((Path(tmp) / "mask.tiff.aux.xml").exists())
 
     def test_array_to_image_memory_mask_with_colormap(self):
         """In memory, a 0/1 mask with a colormap is integer, fractions stay float."""
