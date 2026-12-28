@@ -5,6 +5,7 @@
 import os
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import geopandas
@@ -136,6 +137,36 @@ class TestCommon(unittest.TestCase):
                 for name in names
             ]
         self.assertEqual(sorted(left), sorted(keep))
+
+    def test_delete_shp_can_be_repeated_after_an_error(self):
+        unlink = Path.unlink
+
+        def locked(path, *args, **kwargs):
+            if path.suffix == ".dbf":
+                raise PermissionError(path)
+            unlink(path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            for ext in ("shp", "dbf", "shx"):
+                open(os.path.join(tmp_dir, f"roads.{ext}"), "w").close()
+            in_shp = os.path.join(tmp_dir, "roads.shp")
+
+            with patch.object(Path, "unlink", locked):
+                self.assertRaises(PermissionError, delete_shp, in_shp)
+            self.assertTrue(os.path.exists(in_shp))
+
+            delete_shp(in_shp)
+            self.assertEqual(os.listdir(tmp_dir), [])
+
+    def test_delete_shp_keeps_shp_with_other_case(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            for name in ("roads.SHP", "roads.shp"):
+                open(os.path.join(tmp_dir, name), "w").close()
+            if len(os.listdir(tmp_dir)) == 1:
+                self.skipTest("The file system is not case-sensitive")
+
+            delete_shp(os.path.join(tmp_dir, "roads.SHP"))
+            self.assertEqual(os.listdir(tmp_dir), ["roads.shp"])
 
     def test_delete_shp_uses_the_last_extension(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
