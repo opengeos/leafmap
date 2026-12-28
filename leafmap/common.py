@@ -5859,12 +5859,12 @@ def netcdf_to_tif(
         raise FileNotFoundError(f"{filename} does not exist.")
 
     if output is None:
-        ext = os.path.splitext(filename)[1].lower()
-        if ext not in [".nc", ".nc4"]:
+        root, ext = os.path.splitext(filename)
+        if ext.lower() not in [".nc", ".nc4"]:
             raise TypeError(
                 "The output file must be a netCDF with extension .nc or .nc4."
             )
-        output = filename.replace(ext, ".tif")
+        output = root + ".tif"
     else:
         output = check_file_path(output)
 
@@ -5875,7 +5875,7 @@ def netcdf_to_tif(
         xds = xds.isel(time=time, drop=True)
 
     if lev in coords:
-        xds = xds.isel(lev=level_index, drop=True)
+        xds = xds.isel({lev: level_index}, drop=True)
 
     if shift_lon:
         xds.coords[lon] = (xds.coords[lon] + 180) % 360 - 180
@@ -5952,6 +5952,7 @@ def netcdf_tile_layer(
     **kwargs: Any,
 ):
     """Generate an ipyleaflet/folium TileLayer from a netCDF file.
+        If the file has no CRS, EPSG:4326 is used.
         If you are using this function in JupyterHub on a remote server (e.g., Binder, Microsoft Planetary Computer),
         try adding to following two lines to the beginning of the notebook if the raster does not render properly.
 
@@ -5994,13 +5995,15 @@ def netcdf_tile_layer(
     if not os.path.exists(filename):
         raise FileNotFoundError(f"{filename} does not exist.")
 
-    output = filename.replace(".nc", ".tif")
+    output = os.path.splitext(filename)[0] + ".tif"
 
+    # Also read the CRS, which is stored in a separate grid mapping variable
+    kwargs.setdefault("decode_coords", "all")
     xds = xr.open_dataset(filename, **kwargs)
 
     if shift_lon:
         xds.coords[lon] = (xds.coords[lon] + 180) % 360 - 180
-        xds = xds.sortby(xds.lon)
+        xds = xds.sortby(xds[lon])
 
     allowed_vars = list(xds.data_vars.keys())
     if isinstance(variables, str):
@@ -6014,7 +6017,10 @@ def netcdf_tile_layer(
     if variables is not None and (not set(variables).issubset(allowed_vars)):
         raise ValueError(f"{variables} must be a subset of {allowed_vars}.")
 
-    xds.rio.set_spatial_dims(x_dim=lon, y_dim=lat).rio.to_raster(output)
+    xds = xds.rio.set_spatial_dims(x_dim=lon, y_dim=lat)
+    if xds.rio.crs is None:  # The tile server needs a CRS
+        xds = xds.rio.write_crs("epsg:4326")
+    xds.rio.to_raster(output)
     if variables is None:
         if len(allowed_vars) >= 3:
             band_idx = [1, 2, 3]
