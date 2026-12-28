@@ -6,6 +6,7 @@ from unittest import mock
 import numpy as np
 import pytest
 import rasterio
+import rioxarray  # noqa: F401, registers the rio accessor
 import xarray as xr
 
 from leafmap import common
