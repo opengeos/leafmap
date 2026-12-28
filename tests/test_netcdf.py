@@ -67,3 +67,19 @@ def test_tile_layer_with_another_longitude_name(dataset, tmp_path):
     with rasterio.open(output) as src:
         assert src.bounds.left == -225
         assert src.crs.to_epsg() == 4326
+
+
+def test_tile_layer_keeps_the_crs_of_the_file(tmp_path):
+    path = tmp_path / "projected.nc"
+    data = xr.Dataset(
+        {"t": (("y", "x"), np.ones((2, 2), dtype="float32"))},
+        coords={"y": [2000.0, 1000.0], "x": [1000.0, 2000.0]},
+    )
+    data.rio.write_crs("EPSG:3857").to_netcdf(path)
+
+    with mock.patch.object(common, "get_local_tile_layer") as get_layer:
+        common.netcdf_tile_layer(str(path), lat="y", lon="x", shift_lon=False)
+
+    with rasterio.open(get_layer.call_args.args[0]) as src:
+        assert src.count == 1
+        assert src.crs.to_epsg() == 3857

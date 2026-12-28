@@ -5952,6 +5952,7 @@ def netcdf_tile_layer(
     **kwargs: Any,
 ):
     """Generate an ipyleaflet/folium TileLayer from a netCDF file.
+        If the file has no CRS, EPSG:4326 is used.
         If you are using this function in JupyterHub on a remote server (e.g., Binder, Microsoft Planetary Computer),
         try adding to following two lines to the beginning of the notebook if the raster does not render properly.
 
@@ -5996,6 +5997,8 @@ def netcdf_tile_layer(
 
     output = os.path.splitext(filename)[0] + ".tif"
 
+    # Also read the CRS, which is stored in a separate grid mapping variable
+    kwargs.setdefault("decode_coords", "all")
     xds = xr.open_dataset(filename, **kwargs)
 
     if shift_lon:
