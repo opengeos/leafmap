@@ -1699,25 +1699,43 @@ def shp_to_geojson(
 
 
 def delete_shp(in_shp: str, verbose: bool = False) -> None:
-    """Deletes a shapefile.
+    """Deletes a shapefile and its sidecar files in the same directory.
+
+    Nothing is deleted if the path is not an existing .shp file.
 
     Args:
         in_shp (str): The input shapefile to delete.
-        verbose (bool, optional): Whether to print out descriptive text. Defaults to True.
+        verbose (bool, optional): Print each deleted path. Defaults to False.
     """
-    from pathlib import Path
+    shp = Path(in_shp).absolute()
+    if shp.suffix.lower() != ".shp" or not shp.is_file():
+        return
 
-    in_shp = os.path.abspath(in_shp)
-    in_dir = os.path.dirname(in_shp)
-    basename = os.path.basename(in_shp).replace(".shp", "")
+    entries = list(shp.parent.iterdir())
+    if shp not in entries:
+        # A case-insensitive file system also finds roads.shp as ROADS.shp
+        same_name = [f for f in entries if f.name.lower() == shp.name.lower()]
+        shp = next((f for f in same_name if f.samefile(shp)), shp)
 
-    files = Path(in_dir).rglob(basename + ".*")
+    # GDAL's shapefile sidecars, including the two-part .shp.xml extension.
+    extensions = "shx dbf sbn sbx prj idm ind qix cpg shp.xml qpj".split()
+    prefix = os.path.normcase(shp.stem + ".")
+    prefix_len = len(prefix)
+    files = []
+    for file in entries:
+        name = os.path.normcase(file.name)
+        if (
+            name.startswith(prefix)
+            and name[prefix_len:].lower() in extensions
+            and file.is_file()
+        ):
+            files.append(file)
 
-    for file in files:
-        filepath = os.path.join(in_dir, str(file))
-        os.remove(filepath)
+    # Delete the .shp last, so that a failed call can be repeated.
+    for file in files + [shp]:
+        file.unlink()
         if verbose:
-            print(f"Deleted {filepath}")
+            print(f"Deleted {file}")
 
 
 def vector_to_geojson(

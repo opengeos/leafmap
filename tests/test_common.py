@@ -5,6 +5,7 @@
 import os
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import geopandas
@@ -14,6 +15,7 @@ import requests
 from pmtiles.tile import MagicNumberNotFound
 
 from leafmap.common import *
+from leafmap.common import delete_shp
 
 
 class TestCommon(unittest.TestCase):
@@ -114,6 +116,84 @@ class TestCommon(unittest.TestCase):
 
     def test_shp_to_gdf(self):
         self.assertIsInstance(shp_to_gdf(self.in_shp), geopandas.GeoDataFrame)
+
+    def test_delete_shp_keeps_other_files(self):
+        keep = ["roads.csv", "roads.gpkg", "roads.old.shp", "roads2.shp"]
+        for name in ("roads.shp", "roads.dbf"):
+            keep.append(os.path.join("backup", name))
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            os.mkdir(os.path.join(tmp_dir, "backup"))
+            gdf = geopandas.GeoDataFrame(
+                geometry=geopandas.points_from_xy([0], [0]), crs=4326
+            )
+            gdf.to_file(os.path.join(tmp_dir, "roads.shp"))
+            for name in keep + ["roads.shp.xml", "roads.sbn"]:
+                open(os.path.join(tmp_dir, name), "w").close()
+
+            delete_shp(os.path.join(tmp_dir, "roads.shp"))
+            left = [
+                os.path.relpath(os.path.join(root, name), tmp_dir)
+                for root, _, names in os.walk(tmp_dir)
+                for name in names
+            ]
+        self.assertEqual(sorted(left), sorted(keep))
+
+    def test_delete_shp_can_be_repeated_after_an_error(self):
+        unlink = Path.unlink
+        iterdir = Path.iterdir
+
+        def shp_first(path):
+            return iter(sorted(iterdir(path), key=lambda f: f.suffix != ".shp"))
+
+        def locked(path, *args, **kwargs):
+            if path.suffix == ".dbf":
+                raise PermissionError(path)
+            unlink(path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            for ext in ("shp", "dbf", "shx"):
+                open(os.path.join(tmp_dir, f"roads.{ext}"), "w").close()
+            in_shp = os.path.join(tmp_dir, "roads.shp")
+
+            with (
+                patch.object(Path, "iterdir", shp_first),
+                patch.object(Path, "unlink", locked),
+            ):
+                self.assertRaises(PermissionError, delete_shp, in_shp)
+            self.assertTrue(os.path.exists(in_shp))
+
+            delete_shp(in_shp)
+            self.assertEqual(os.listdir(tmp_dir), [])
+
+    def test_delete_shp_name_with_other_case(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            for ext in ("shp", "dbf"):
+                open(os.path.join(tmp_dir, f"roads.{ext}"), "w").close()
+            in_shp = os.path.join(tmp_dir, "ROADS.shp")
+            left = [] if os.path.exists(in_shp) else ["roads.dbf", "roads.shp"]
+
+            delete_shp(in_shp)
+            self.assertEqual(sorted(os.listdir(tmp_dir)), left)
+
+    def test_delete_shp_keeps_shp_with_other_case(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            for name in ("roads.SHP", "roads.shp"):
+                open(os.path.join(tmp_dir, name), "w").close()
+            if len(os.listdir(tmp_dir)) == 1:
+                self.skipTest("The file system is not case-sensitive")
+
+            delete_shp(os.path.join(tmp_dir, "roads.SHP"))
+            self.assertEqual(os.listdir(tmp_dir), ["roads.shp"])
+
+    def test_delete_shp_uses_the_last_extension(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            names = ("roads.shp.old.shp", "roads.shp.old.DBF", "roads.old.shp")
+            for name in names:
+                open(os.path.join(tmp_dir, name), "w").close()
+
+            delete_shp(os.path.join(tmp_dir, "roads.shp.old.shp"))
+
+            self.assertEqual(os.listdir(tmp_dir), ["roads.old.shp"])
 
     def test_shp_to_geojson(self):
         self.assertIsInstance(shp_to_geojson(self.in_shp), dict)
