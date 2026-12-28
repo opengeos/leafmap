@@ -1711,12 +1711,18 @@ def delete_shp(in_shp: str, verbose: bool = False) -> None:
     if shp.suffix.lower() != ".shp" or not shp.is_file():
         return
 
+    entries = list(shp.parent.iterdir())
+    if shp not in entries:
+        # A case-insensitive file system also finds roads.shp as ROADS.shp
+        same_name = [f for f in entries if f.name.lower() == shp.name.lower()]
+        shp = next((f for f in same_name if f.samefile(shp)), shp)
+
     # GDAL's shapefile sidecars, including the two-part .shp.xml extension.
     extensions = "shx dbf sbn sbx prj idm ind qix cpg shp.xml qpj".split()
     prefix = os.path.normcase(shp.stem + ".")
     prefix_len = len(prefix)
     files = []
-    for file in shp.parent.iterdir():
+    for file in entries:
         name = os.path.normcase(file.name)
         if (
             name.startswith(prefix)

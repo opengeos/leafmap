@@ -140,6 +140,10 @@ class TestCommon(unittest.TestCase):
 
     def test_delete_shp_can_be_repeated_after_an_error(self):
         unlink = Path.unlink
+        iterdir = Path.iterdir
+
+        def shp_first(path):
+            return iter(sorted(iterdir(path), key=lambda f: f.suffix != ".shp"))
 
         def locked(path, *args, **kwargs):
             if path.suffix == ".dbf":
@@ -151,12 +155,25 @@ class TestCommon(unittest.TestCase):
                 open(os.path.join(tmp_dir, f"roads.{ext}"), "w").close()
             in_shp = os.path.join(tmp_dir, "roads.shp")
 
-            with patch.object(Path, "unlink", locked):
+            with (
+                patch.object(Path, "iterdir", shp_first),
+                patch.object(Path, "unlink", locked),
+            ):
                 self.assertRaises(PermissionError, delete_shp, in_shp)
             self.assertTrue(os.path.exists(in_shp))
 
             delete_shp(in_shp)
             self.assertEqual(os.listdir(tmp_dir), [])
+
+    def test_delete_shp_name_with_other_case(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            for ext in ("shp", "dbf"):
+                open(os.path.join(tmp_dir, f"roads.{ext}"), "w").close()
+            in_shp = os.path.join(tmp_dir, "ROADS.shp")
+            left = [] if os.path.exists(in_shp) else ["roads.dbf", "roads.shp"]
+
+            delete_shp(in_shp)
+            self.assertEqual(sorted(os.listdir(tmp_dir)), left)
 
     def test_delete_shp_keeps_shp_with_other_case(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
