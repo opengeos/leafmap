@@ -176,6 +176,31 @@ class TestCommon(unittest.TestCase):
                     module.Map().add_kml(in_kml)
                 self.assertEqual(list(added[0]["Name"]), ["North field", "South field"])
 
+    def test_kml_to_shp_rejects_mixed_geometry_types(self):
+        square = (
+            "<Polygon><outerBoundaryIs><LinearRing>"
+            "<coordinates>0,0 0,1 1,1 0,0</coordinates>"
+            "</LinearRing></outerBoundaryIs></Polygon>"
+        )
+        body = (
+            "<Folder><name>Area</name><Placemark><name>a</name>"
+            f"{square}</Placemark></Folder>"
+            "<Folder><name>Spot</name><Placemark><name>p</name>"
+            "<Point><coordinates>0,0</coordinates></Point>"
+            "</Placemark></Folder>"
+        )
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            in_kml = os.path.join(tmp_dir, "mixed.kml")
+            out_shp = os.path.join(tmp_dir, "mixed.shp")
+            with open(in_kml, "w", encoding="utf-8") as f:
+                f.write(
+                    '<kml xmlns="http://www.opengis.net/kml/2.2">'
+                    f"<Document>{body}</Document></kml>"
+                )
+            with self.assertRaises(ValueError):
+                kml_to_shp(in_kml, out_shp)
+            self.assertFalse(os.path.exists(out_shp))
+
     def test_shp_to_gdf(self):
         self.assertIsInstance(shp_to_gdf(self.in_shp), geopandas.GeoDataFrame)
 

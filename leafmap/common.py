@@ -1630,6 +1630,17 @@ def kml_to_shp(in_kml, out_shp):
         # fiona is optional; the default pyogrio engine reads KML natively.
         pass
     df = _read_kml(in_kml, driver="KML")
+    families = {
+        "Point": "Point",
+        "MultiPoint": "Point",
+        "LineString": "Line",
+        "MultiLineString": "Line",
+        "LinearRing": "Line",
+        "Polygon": "Polygon",
+        "MultiPolygon": "Polygon",
+    }
+    if len({families.get(t, t) for t in df.geom_type.dropna().unique()}) > 1:
+        raise ValueError("Cannot write mixed geometry types to a shapefile.")
     df.to_file(out_shp)
 
 
