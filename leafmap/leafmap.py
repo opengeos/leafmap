@@ -4225,7 +4225,9 @@ class Map(ipyleaflet.Map):
         """
         import geopandas as gpd
 
-        if isinstance(filename, str) and filename.endswith(".kml"):
+        read = gpd.read_file
+        if isinstance(filename, str) and filename.lower().endswith(".kml"):
+            read = common._read_kml
             kwargs["driver"] = "KML"
             try:
                 import fiona
@@ -4235,7 +4237,7 @@ class Map(ipyleaflet.Map):
                 # fiona is optional; the default pyogrio engine reads KML natively.
                 pass
 
-        gdf = gpd.read_file(
+        gdf = read(
             filename, bbox=bbox, mask=mask, rows=rows, encoding=encoding, **kwargs
         )
 
@@ -4361,7 +4363,7 @@ class Map(ipyleaflet.Map):
                 except ImportError:
                     # fiona is optional; the default pyogrio engine reads KML natively.
                     pass
-                gdf = gpd.read_file(filename, driver="KML", **kwargs)
+                gdf = common._read_kml(filename, driver="KML", **kwargs)
             else:
                 gdf = gpd.read_file(filename, **kwargs)
         df = gdf.to_crs(epsg="4326")

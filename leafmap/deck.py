@@ -271,9 +271,9 @@ class Map(pdk.Deck):
                     if data.endswith(".zip"):
                         data = "zip://" + data
 
-                if data.endswith(".kml"):
+                if data.lower().endswith(".kml"):
                     fiona.drvsupport.supported_drivers["KML"] = "rw"
-                    gdf = gpd.read_file(data, driver="KML")
+                    gdf = common._read_kml(data, driver="KML")
                 else:
                     gdf = gpd.read_file(data)
             else:

@@ -15,7 +15,7 @@ import requests
 from pmtiles.tile import MagicNumberNotFound
 
 from leafmap.common import *
-from leafmap.common import delete_shp
+from leafmap.common import _read_kml, delete_shp
 
 
 class TestCommon(unittest.TestCase):
@@ -113,6 +113,93 @@ class TestCommon(unittest.TestCase):
 
     def test_kml_to_geojson(self):
         self.assertIsInstance(kml_to_geojson(self.in_kml), dict)
+
+    def test_kml_reads_all_folders(self):
+        square = (
+            "<Polygon><outerBoundaryIs><LinearRing>"
+            "<coordinates>0,0 0,1 1,1 0,0</coordinates>"
+            "</LinearRing></outerBoundaryIs></Polygon>"
+        )
+        folders = "".join(
+            f"<Folder><name>{name}</name>"
+            f"<Placemark><name>{name} field</name>{square}</Placemark></Folder>"
+            for name in ("North", "South")
+        )
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            in_kml = os.path.join(tmp_dir, "farm.kml")
+            with open(in_kml, "w", encoding="utf-8") as f:
+                f.write(
+                    '<kml xmlns="http://www.opengis.net/kml/2.2">'
+                    f"<Document>{folders}</Document></kml>"
+                )
+            expected = ["North field", "South field"]
+            for converter in (kml_to_geojson, vector_to_geojson):
+                features = converter(in_kml)["features"]
+                self.assertEqual(
+                    [feature["properties"]["Name"] for feature in features], expected
+                )
+            rows = vector_to_geojson(in_kml, rows=1)["features"]
+            self.assertEqual(
+                [feature["properties"]["Name"] for feature in rows], expected[:1]
+            )
+            sliced = _read_kml(in_kml, rows=slice(1, 2))
+            self.assertEqual(list(sliced.index), [0])
+            self.assertEqual(list(sliced["Name"]), expected[1:])
+
+    def test_add_kml_reads_all_folders(self):
+        from leafmap import foliumap, leafmap
+
+        square = (
+            "<Polygon><outerBoundaryIs><LinearRing>"
+            "<coordinates>0,0 0,1 1,1 0,0</coordinates>"
+            "</LinearRing></outerBoundaryIs></Polygon>"
+        )
+        folders = "".join(
+            f"<Folder><name>{name}</name>"
+            f"<Placemark><name>{name} field</name>{square}</Placemark></Folder>"
+            for name in ("North", "South")
+        )
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            in_kml = os.path.join(tmp_dir, "farm.kml")
+            with open(in_kml, "w", encoding="utf-8") as f:
+                f.write(
+                    '<kml xmlns="http://www.opengis.net/kml/2.2">'
+                    f"<Document>{folders}</Document></kml>"
+                )
+            for module in (leafmap, foliumap):
+                added = []
+                with patch.object(
+                    module.Map,
+                    "add_gdf",
+                    lambda self, gdf, *args, **kwargs: added.append(gdf),
+                ):
+                    module.Map().add_kml(in_kml)
+                self.assertEqual(list(added[0]["Name"]), ["North field", "South field"])
+
+    def test_kml_to_shp_rejects_mixed_geometry_types(self):
+        square = (
+            "<Polygon><outerBoundaryIs><LinearRing>"
+            "<coordinates>0,0 0,1 1,1 0,0</coordinates>"
+            "</LinearRing></outerBoundaryIs></Polygon>"
+        )
+        body = (
+            "<Folder><name>Area</name><Placemark><name>a</name>"
+            f"{square}</Placemark></Folder>"
+            "<Folder><name>Spot</name><Placemark><name>p</name>"
+            "<Point><coordinates>0,0</coordinates></Point>"
+            "</Placemark></Folder>"
+        )
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            in_kml = os.path.join(tmp_dir, "mixed.kml")
+            out_shp = os.path.join(tmp_dir, "mixed.shp")
+            with open(in_kml, "w", encoding="utf-8") as f:
+                f.write(
+                    '<kml xmlns="http://www.opengis.net/kml/2.2">'
+                    f"<Document>{body}</Document></kml>"
+                )
+            with self.assertRaises(ValueError):
+                kml_to_shp(in_kml, out_shp)
+            self.assertFalse(os.path.exists(out_shp))
 
     def test_shp_to_gdf(self):
         self.assertIsInstance(shp_to_gdf(self.in_shp), geopandas.GeoDataFrame)
