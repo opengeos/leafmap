@@ -1588,6 +1588,7 @@ def _read_kml(filename: str, **kwargs: Any) -> "gpd.GeoDataFrame":
     gdf = pd.concat(layers, ignore_index=True)
     if rows:
         gdf = gdf.iloc[rows if isinstance(rows, slice) else slice(rows)]
+        gdf = gdf.reset_index(drop=True)
     return gdf
 
 

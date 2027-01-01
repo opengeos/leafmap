@@ -15,7 +15,7 @@ import requests
 from pmtiles.tile import MagicNumberNotFound
 
 from leafmap.common import *
-from leafmap.common import delete_shp
+from leafmap.common import _read_kml, delete_shp
 
 
 class TestCommon(unittest.TestCase):
@@ -142,6 +142,9 @@ class TestCommon(unittest.TestCase):
             self.assertEqual(
                 [feature["properties"]["Name"] for feature in rows], expected[:1]
             )
+            sliced = _read_kml(in_kml, rows=slice(1, 2))
+            self.assertEqual(list(sliced.index), [0])
+            self.assertEqual(list(sliced["Name"]), expected[1:])
 
     def test_add_kml_reads_all_folders(self):
         from leafmap import foliumap, leafmap
