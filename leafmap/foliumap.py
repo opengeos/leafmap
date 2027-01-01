@@ -2441,7 +2441,7 @@ class Map(folium.Map):
         """
         import geopandas as gpd
 
-        if isinstance(filename, str) and filename.endswith(".kml"):
+        if isinstance(filename, str) and filename.lower().endswith(".kml"):
             try:
                 import fiona
 
@@ -2449,7 +2449,7 @@ class Map(folium.Map):
             except ImportError:
                 # fiona is optional; the default pyogrio engine reads KML natively.
                 pass
-            gdf = gpd.read_file(
+            gdf = common._read_kml(
                 filename,
                 bbox=bbox,
                 mask=mask,

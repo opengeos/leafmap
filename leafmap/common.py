@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import urllib.request
 import warnings
 import zipfile
@@ -1539,6 +1540,57 @@ def is_GCS(in_shp):
             return False
 
 
+def _read_kml(filename: str, **kwargs: Any) -> "gpd.GeoDataFrame":
+    """Reads all KML folders into one GeoDataFrame."""
+    import geopandas as gpd
+
+    engine = kwargs.get("engine") or getattr(gpd.options, "io_engine", None)
+    selectors = (
+        "layer",
+        "sql",
+        "where",
+        "fids",
+        "fid_as_index",
+        "max_features",
+        "skip_features",
+    )
+    if (
+        engine not in (None, "pyogrio")
+        or kwargs.get("rows") == 0
+        or any(kwargs.get(key) is not None for key in selectors)
+    ):
+        return gpd.read_file(filename, **kwargs)
+
+    try:
+        import pyogrio
+    except ImportError:
+        return gpd.read_file(filename, **kwargs)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        filename = os.path.expanduser(filename)
+        if filename.startswith(("http://", "https://")):
+            path = os.path.join(tmp, "download.kml")
+            with urllib.request.urlopen(filename) as response, open(path, "wb") as f:
+                shutil.copyfileobj(response, f)
+            filename = path
+
+        names = pyogrio.list_layers(filename)[:, 0]
+        if len(names) < 2:
+            return gpd.read_file(filename, **kwargs)
+
+        rows = kwargs.pop("rows", None)
+        kwargs["engine"] = "pyogrio"
+        layers = [
+            gpd.read_file(filename, **{**kwargs, "layer": name}) for name in names
+        ]
+
+    layers = [layer for layer in layers if not layer.empty] or layers[:1]
+    gdf = pd.concat(layers, ignore_index=True)
+    if rows:
+        gdf = gdf.iloc[rows if isinstance(rows, slice) else slice(rows)]
+    return gdf
+
+
 def kml_to_shp(in_kml, out_shp):
     """Converts a KML to shapefile.
 
@@ -1576,7 +1628,7 @@ def kml_to_shp(in_kml, out_shp):
     except ImportError:
         # fiona is optional; the default pyogrio engine reads KML natively.
         pass
-    df = gpd.read_file(in_kml, driver="KML")
+    df = _read_kml(in_kml, driver="KML")
     df.to_file(out_shp)
 
 
@@ -1619,7 +1671,7 @@ def kml_to_geojson(in_kml, out_geojson=None):
     except ImportError:
         # fiona is optional; the default pyogrio engine reads KML natively.
         pass
-    gdf = gpd.read_file(in_kml, driver="KML")
+    gdf = _read_kml(in_kml, driver="KML")
 
     if out_geojson is not None:
         gdf.to_file(out_geojson, driver="GeoJSON")
@@ -1784,7 +1836,7 @@ def vector_to_geojson(
         except ImportError:
             # fiona is optional; the default pyogrio engine reads KML natively.
             pass
-        df = gpd.read_file(
+        df = _read_kml(
             filename,
             bbox=bbox,
             mask=mask,
@@ -1986,7 +2038,7 @@ def vector_col_names(filename, **kwargs: Any) -> List[str]:
     ext = os.path.splitext(filename)[1].lower()
     if ext == ".kml":
         fiona.drvsupport.supported_drivers["KML"] = "rw"
-        gdf = gpd.read_file(filename, driver="KML", **kwargs)
+        gdf = _read_kml(filename, driver="KML", **kwargs)
     else:
         gdf = gpd.read_file(filename, **kwargs)
     col_names = gdf.columns.values.tolist()
